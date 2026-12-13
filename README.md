@@ -10,7 +10,9 @@ One prompt becomes a complete project — architecture, code, tests and docs —
 ## Project Structure
 
 ```
-frontend/           # VS Code-style IDE (HTML/CSS/JS) — deployed on Vercel
+frontend/           # Web UI (HTML/CSS/JS) — deployed on Vercel
+  dashboard.html    # SaaS workspace dashboard: overview, projects, API settings
+  index.html        # VS Code-style IDE
 backend/
   app/              # FastAPI entrypoint (serves the API and the static frontend)
   routes/           # API endpoints: generate, status, files, download, health

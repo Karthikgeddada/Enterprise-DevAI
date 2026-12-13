@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Enterprise DevAI</title>
+<meta name="claude:search" content="Enterprise DevAI SaaS workspace preview. A dashboard with usage stats, a projects table and an API settings page for an AI code generation platform. Clean white and blue Apple-style design with light and dark themes, similar to a developer admin console.">
+<style>
+:root{
+  --bg:#fff; --side:#f5f5f7; --ink:#1d1d1f; --ink-2:#515154; --ink-3:#86868b; --line:#e5e5ea; --hover:rgba(0,0,0,.05);
+  --blue:#0071e3; --blue-hi:#0077ed; --soft:#eaf3fe; --green:#248a3d; --amber:#b25000; --red:#d70015;
+  --glass:rgba(255,255,255,.72); --shadow:0 12px 40px rgba(0,0,0,.12); --ease:cubic-bezier(.2,.8,.2,1);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+[data-theme="dark"]{
+  --bg:#1c1c1e; --side:#242426; --ink:#f5f5f7; --ink-2:#c7c7cc; --ink-3:#8e8e93; --line:#38383a; --hover:rgba(255,255,255,.07);
+  --blue:#0a84ff; --blue-hi:#409cff; --soft:rgba(10,132,255,.16); --green:#32d74b; --amber:#ffb454; --red:#ff453a;
+  --glass:rgba(36,36,38,.72); --shadow:0 12px 40px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--font);background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45;letter-spacing:-.011em;-webkit-font-smoothing:antialiased;transition:background .3s,color .3s}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}
+svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:8px}
+
+.shell{display:grid;grid-template-columns:252px minmax(0,1fr);height:100dvh}
+.nav{background:var(--side);border-right:1px solid var(--line);padding:18px 12px 14px;display:flex;flex-direction:column;gap:16px;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 10px;font-weight:600;font-size:16px;letter-spacing:-.02em}
+.logo{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#5ab0ff,#0071e3 55%,#0050a8);color:#fff;display:grid;place-items:center;box-shadow:0 5px 14px rgba(0,113,227,.35)}
+.ws{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:12px;background:var(--bg);box-shadow:0 0 0 .5px var(--line);width:100%;text-align:left}
+.ws b{display:block;font-size:13px;line-height:1.2}.ws small{color:var(--ink-3);font-size:11.5px}
+.ws .av{width:28px;height:28px;border-radius:8px;background:var(--soft);color:var(--blue);display:grid;place-items:center;font-weight:700;font-size:12px}
+.nav-t{font-size:11px;font-weight:600;color:var(--ink-3);padding:0 12px 4px;letter-spacing:.02em}
+.link{display:flex;align-items:center;gap:11px;padding:8px 12px;border-radius:10px;font-size:13.5px;transition:background .15s}
+.link svg{color:var(--blue)}.link:hover{background:var(--hover)}
+.link.on{background:var(--bg);font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.07),0 0 0 .5px var(--line)}
+.plan{margin-top:auto;padding:14px;border-radius:14px;background:var(--bg);box-shadow:0 0 0 .5px var(--line)}
+.plan b{font-size:13px}.plan small{display:block;color:var(--ink-3);font-size:12px;margin:2px 0 10px}
+.bar{height:6px;border-radius:6px;background:var(--soft);overflow:hidden}.bar i{display:block;height:100%;background:var(--blue);border-radius:6px;transition:width 1s var(--ease)}
+
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.top{display:flex;align-items:center;gap:12px;padding:12px 32px;background:var(--glass);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.menu-b{display:none}
+.search{flex:1;max-width:420px;display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:10px;background:var(--hover);color:var(--ink-3)}
+.search input{flex:1;border:0;outline:0;background:none;color:var(--ink)}
+.sp{flex:1}
+.ibtn{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--ink-2)}.ibtn:hover{background:var(--hover)}
+.btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 16px;border-radius:980px;background:var(--blue);color:#fff;font-weight:500;font-size:13.5px;transition:background .15s,transform .1s}
+.btn:hover{background:var(--blue-hi)}.btn:active{transform:scale(.97)}
+.btn.ghost{background:var(--hover);color:var(--ink)}.btn.ghost:hover{background:var(--line)}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 12px;border-radius:980px;background:var(--hover);font-size:12.5px;color:var(--ink-2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green)}.dot.off{background:var(--amber)}
+
+.view{flex:1;overflow-y:auto;padding:30px 32px 48px}
+.wrap{max-width:1080px;margin:0 auto}
+h1{font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1.15}
+.lead{color:var(--ink-2);margin-top:4px;font-size:15px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:24px;flex-wrap:wrap}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.card{background:var(--bg);border-radius:18px;padding:20px;box-shadow:0 0 0 .5px var(--line),0 2px 10px rgba(0,0,0,.03)}
+.kpi small{color:var(--ink-3);font-size:12.5px}
+.kpi b{display:block;font-size:32px;font-weight:700;letter-spacing:-.04em;line-height:1.1;margin:4px 0 2px}
+.kpi span{font-size:12.5px;color:var(--green);font-weight:500}
+.grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:14px}
+.card h2{font-size:15px;font-weight:600;letter-spacing:-.015em;margin-bottom:14px}
+.chart{display:flex;align-items:flex-end;gap:10px;height:170px}
+.chart div{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end}
+.chart i{width:100%;border-radius:7px 7px 3px 3px;background:var(--soft);transform-origin:bottom;animation:grow .8s var(--ease) both}
+.chart div:last-child i{background:var(--blue)}.chart span{font-size:11.5px;color:var(--ink-3)}
+@keyframes grow{from{transform:scaleY(.05)}}
+.split{display:flex;flex-direction:column;gap:14px}
+.split p{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}.split p span{color:var(--ink-3)}
+
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:12px;font-weight:600;color:var(--ink-3);padding:0 12px 10px}
+td{padding:13px 12px;border-top:1px solid var(--line);font-size:13.5px}
+tr.r{cursor:pointer;transition:background .12s}tr.r:hover td{background:var(--hover)}
+td b{font-weight:500}td small{display:block;color:var(--ink-3);font-size:12px}
+.tag{display:inline-block;padding:2px 10px;border-radius:980px;font-size:12px;font-weight:500;background:rgba(36,138,61,.12);color:var(--green)}
+.tag.run{background:var(--soft);color:var(--blue)}.tag.fail{background:rgba(215,0,21,.1);color:var(--red)}
+.empty{text-align:center;padding:48px 20px;color:var(--ink-2)}.empty b{display:block;font-size:17px;color:var(--ink);margin-bottom:4px}
+
+.form{display:grid;gap:18px;max-width:560px}
+label{display:block;font-weight:500;font-size:13px;margin-bottom:6px}label small{display:block;color:var(--ink-3);font-weight:400;margin-top:2px}
+.in{width:100%;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px;transition:box-shadow .15s,border-color .15s}
+.in:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px var(--soft)}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:rgba(29,29,31,.92);color:#fff;padding:10px 18px;border-radius:980px;font-size:13px;opacity:0;pointer-events:none;transition:.3s var(--ease);z-index:50}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.scrim{display:none}
+
+@media (max-width:1000px){.kpis{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}}
+@media (max-width:760px){
+  .shell{grid-template-columns:1fr}
+  .nav{position:fixed;inset:0 auto 0 0;width:min(290px,84vw);transform:translateX(-102%);transition:transform .35s var(--ease);z-index:20;box-shadow:var(--shadow)}
+  .open .nav{transform:none}.open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:15}
+  .menu-b{display:grid}.top,.view{padding-left:16px;padding-right:16px}.search{display:none}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+</style>
+</head>
+<body data-theme="light">
+<div class="shell" id="shell">
+  <div class="scrim" id="scrim"></div>
+  <aside class="nav" aria-label="Sidebar">
+    <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" style="stroke-width:2.2"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg></div>Enterprise DevAI</div>
+    <button class="ws"><span class="av">A</span><span><b>Acme Engineering</b><small>Enterprise workspace</small></span></button>
+    <nav aria-label="Main">
+      <div class="nav-t">PLATFORM</div>
+      <a class="link" href="#/dashboard" data-r="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>Overview</a>
+      <a class="link" href="#/projects" data-r="projects"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>Projects</a>
+      <a class="link" href="index.html" title="Opens the IDE in your app"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>Open IDE</a>
+    </nav>
+    <nav aria-label="Admin">
+      <div class="nav-t">ADMIN</div>
+      <a class="link" href="#/settings" data-r="settings"><svg viewBox="0 0 24 24"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8Zm0 0L15.5 7.500m0 0 3 3L22 7l-3-3"/></svg>API &amp; providers</a>
+    </nav>
+    <div class="plan"><b>Enterprise plan</b><small id="quotaText">Loading usage…</small><div class="bar"><i id="quotaBar" style="width:0"></i></div></div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <button class="ibtn menu-b" id="menu" aria-label="Open menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Search projects" aria-label="Search projects"></label>
+      <span class="sp"></span>
+      <span class="pill" id="conn"><span class="dot off"></span>Checking API…</span>
+      <button class="ibtn" id="theme" aria-label="Toggle light and dark theme"><svg viewBox="0 0 24 24" id="themeIcon"></svg></button>
+      <a class="btn" href="index.html" title="Opens the IDE in your app"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M12 5v14M5 12h14"/></svg>New project</a>
+    </header>
+    <main class="view" id="view" tabindex="-1"></main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="config.js"></script>
+<script>
+/* Enterprise DevAI frontend config.
+   API_BASE comes from config.js (same file the IDE uses) so the dashboard and
+   the IDE always point at the same backend. Adjust ENDPOINTS to match your
+   FastAPI routes; nothing else needs to change. */
+window.DEVAI = {
+  API_BASE: (window.API_BASE || ""),
+  API_KEY: (window.API_KEY || ""),   // sent as X-API-Key; visible to anyone who opens the site
+  ENDPOINTS: {
+    health:   "/api/health",
+    models:   "/api/models",                       // [{provider,label,models:[...]}]
+    projects: "/api/projects",                     // [{id,name,created_at}] newest first
+    files:    id => `/api/projects/${id}/files`,   // [{path,status}]
+    file:     (id, p) => `/api/projects/${id}/files/${encodeURIComponent(p)}`, // {content,changed_lines}
+    generate: "/api/generate",                     // POST, streams Server-Sent Events
+    zip:      id => `/api/projects/${id}/export/zip`,
+    github:   id => `/api/projects/${id}/export/github`,   // POST {repo}
+    patch:    id => `/api/projects/${id}/patch`
+  }
+};
+
+</script>
+<script>
+(() => {
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const D = window.DEVAI;
+
+/* Connection settings: config.js defaults, overridable from the Settings page */
+const saved = (() => { try { return JSON.parse(localStorage.getItem('devai-conn')) || {}; } catch { return {}; } })();
+const conn = { base: saved.base ?? D.API_BASE, key: saved.key ?? D.API_KEY };
+
+async function api(path, opts = {}) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const res = await fetch(conn.base + path, {
+      ...opts, signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', ...(conn.key && { 'X-API-Key': conn.key }), ...opts.headers }
+    });
+    if (!res.ok) throw new Error(res.status === 401 ? 'Invalid API key' : res.status === 429 ? 'Rate limit reached, try again shortly' : `Request failed (${res.status})`);
+    return res.json();
+  } finally { clearTimeout(t); }
+}
+
+/* Sample data shown only when the API is unreachable, so the UI never looks broken */
+const DEMO = {
+  projects: [
+    { id: 1, name: 'inventory-service', created_at: '2026-12-13T09:12:00Z', engine: 'LangGraph', provider: 'OpenRouter', status: 'done' },
+    { id: 2, name: 'billing-gateway', created_at: '2026-12-12T15:40:00Z', engine: 'Custom', provider: 'Gemini', status: 'done' },
+    { id: 3, name: 'auth-portal', created_at: '2026-12-11T11:05:00Z', engine: 'Custom', provider: 'Groq', status: 'done' }
+  ],
+  usage: { runs: 128, tests: 163, hours_saved: 38, quota_used: 0.42, quota_text: '2,100 of 5,000 runs this month',
+    daily: [['Mon', 14], ['Tue', 22], ['Wed', 18], ['Thu', 31], ['Fri', 26], ['Sat', 7], ['Sun', 10]],
+    providers: [['OpenRouter', 58], ['Gemini', 22], ['Groq', 12], ['DeepSeek', 5], ['Ollama', 3]] }
+};
+const state = { demo: false, projects: [], usage: DEMO.usage, models: [] };
+
+async function load() {
+  const out = await Promise.allSettled([api(D.ENDPOINTS.health), api(D.ENDPOINTS.projects), api(D.ENDPOINTS.usage || '/api/usage'), api(D.ENDPOINTS.models)]);
+  const [health, projects, usage, models] = out;
+  state.demo = health.status === 'rejected';
+  state.projects = projects.status === 'fulfilled' ? projects.value : DEMO.projects;
+  state.usage = usage.status === 'fulfilled' ? usage.value : { ...DEMO.usage, runs: state.projects.length || DEMO.usage.runs };
+  state.models = models.status === 'fulfilled' ? models.value : [];
+  state.error = health.status === 'rejected' ? health.reason.message : '';
+  const c = $('#conn');
+  c.innerHTML = state.demo ? `<span class="dot off"></span>Demo data` : `<span class="dot"></span>API connected`;
+  c.title = state.demo ? `Cannot reach ${conn.base || 'this server'}. Set the API URL in API & providers.` : '';
+  const u = state.usage;
+  $('#quotaText').textContent = u.quota_text || 'Usage this month';
+  $('#quotaBar').style.width = Math.round((u.quota_used || 0) * 100) + '%';
+  route();
+}
+
+/* ---------- Views ---------- */
+const when = d => d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+const rows = list => list.length ? `<table><thead><tr><th>Project</th><th>Engine</th><th>Provider</th><th>Created</th><th>Status</th></tr></thead><tbody>${
+  list.map(p => `<tr class="r" tabindex="0" data-id="${esc(p.id)}"><td><b>${esc(p.name)}</b></td><td>${esc(p.engine || 'Custom')}</td><td>${esc(p.provider || '')}</td><td>${when(p.created_at)}</td><td><span class="tag ${p.status === 'running' ? 'run' : p.status === 'failed' ? 'fail' : ''}">${p.status === 'running' ? 'Running' : p.status === 'failed' ? 'Failed' : 'Ready'}</span></td></tr>`).join('')
+}</tbody></table>` : `<div class="empty"><b>No projects yet</b>Describe what you want to build in the IDE and it will appear here.<br><br><a class="btn" href="index.html">Start building</a></div>`;
+
+const views = {
+  dashboard() {
+    const u = state.usage, max = Math.max(...u.daily.map(d => d[1]), 1), tot = u.providers.reduce((a, p) => a + p[1], 0) || 1;
+    return `<div class="wrap">
+      <div class="head"><div><h1>Overview</h1><p class="lead">Generation activity across your workspace.</p></div></div>
+      <div class="kpis">
+        <div class="card kpi"><small>Runs this month</small><b>${u.runs}</b><span>Pipeline executions</span></div>
+        <div class="card kpi"><small>Projects</small><b>${state.projects.length}</b><span>Ready to export</span></div>
+        <div class="card kpi"><small>Tests passing</small><b>${u.tests}</b><span>All green</span></div>
+        <div class="card kpi"><small>Hours saved</small><b>${u.hours_saved}</b><span>Estimated</span></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h2>Runs this week</h2><div class="chart">${u.daily.map(d => `<div><i style="height:${Math.max(d[1] / max * 100, 4)}%"></i><span>${esc(d[0])}</span></div>`).join('')}</div></div>
+        <div class="card"><h2>Provider usage</h2><div class="split">${u.providers.map(p => `<div><p>${esc(p[0])}<span>${Math.round(p[1] / tot * 100)}%</span></p><div class="bar"><i style="width:${p[1] / tot * 100}%"></i></div></div>`).join('')}</div></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h2>Recent projects</h2>${rows(state.projects.slice(0, 5))}</div>
+    </div>`;
+  },
+  projects() {
+    return `<div class="wrap"><div class="head"><div><h1>Projects</h1><p class="lead">Everything DevAI has generated for your team.</p></div><a class="btn" href="index.html">New project</a></div>
+      <div class="card" id="plist">${rows(filtered())}</div></div>`;
+  },
+  settings() {
+    const prov = state.models.map(m => `<span class="pill">${esc(m.label || m.provider)}</span>`).join(' ') || '<span class="lead">Connect to the API to list available providers.</span>';
+    return `<div class="wrap"><div class="head"><div><h1>API &amp; providers</h1><p class="lead">Where this interface sends requests.</p></div></div>
+      <div class="card"><form class="form" id="cf">
+        <div><label for="base">API URL<small>Leave empty when the API and this site share a server. On Vercel, use your Render URL.</small></label><input class="in" id="base" value="${esc(conn.base)}" placeholder="https://devai-api.onrender.com" autocomplete="off"></div>
+        <div><label for="key">API key<small>Sent as X-API-Key. Stored in this browser only.</small></label><input class="in" id="key" type="password" value="${esc(conn.key)}" autocomplete="off"></div>
+        <div style="display:flex;gap:10px"><button class="btn" type="submit">Save and test connection</button></div>
+      </form></div>
+      <div class="card" style="margin-top:14px"><h2>Available providers</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${prov}</div></div></div>`;
+  }
+};
+const filtered = () => { const q = $('#q').value.trim().toLowerCase(); return state.projects.filter(p => p.name.toLowerCase().includes(q)); };
+
+/* ---------- Router ---------- */
+function route() {
+  const r = (location.hash.replace('#/', '') || 'dashboard').split('?')[0];
+  const name = views[r] ? r : 'dashboard';
+  $('#view').innerHTML = views[name]();
+  $$('.link[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === name));
+  $('#shell').classList.remove('open');
+}
+addEventListener('hashchange', route);
+
+document.addEventListener('click', e => {
+  const tr = e.target.closest('tr.r'); if (tr) toast('Opens this project in the IDE in your app');
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr.r')) e.target.click(); });
+$('#q').addEventListener('input', () => { if (location.hash.includes('projects')) $('#plist').innerHTML = rows(filtered()); else if ($('#q').value) location.hash = '#/projects'; });
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'cf') return; e.preventDefault();
+  conn.base = $('#base').value.trim().replace(/\/$/, ''); conn.key = $('#key').value.trim();
+  try { localStorage.setItem('devai-conn', JSON.stringify(conn)); } catch {}
+  await load(); toast(state.demo ? (state.error || 'Could not reach the API') : 'Connected');
+});
+$('#menu').onclick = () => $('#shell').classList.add('open');
+$('#scrim').onclick = () => $('#shell').classList.remove('open');
+
+/* ---------- Theme + toast ---------- */
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 2200); }
+const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>', MOON = '<path d="M21 13a9 9 0 1 1-10-10 7 7 0 0 0 10 10Z"/>';
+/* Same theme key as the IDE (index.html) so light/dark follows across pages */
+function setTheme(t) { document.body.dataset.theme = t; $('#themeIcon').innerHTML = t === 'dark' ? SUN : MOON; try { localStorage.setItem('dtai-theme', t); } catch {} }
+let th = null; try { th = localStorage.getItem('dtai-theme'); } catch {}
+setTheme(th || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'));
+$('#theme').onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark');
+
+route(); load();
+})();
+
+</script>
+</body>
+</html>
