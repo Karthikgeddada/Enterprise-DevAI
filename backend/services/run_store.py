@@ -64,9 +64,15 @@ def _pg_ensure_table(conn) -> None:
                    prompt       TEXT NOT NULL DEFAULT '',
                    updated_at   DOUBLE PRECISION NOT NULL,
                    started_at   DOUBLE PRECISION,
-                   completed_at DOUBLE PRECISION
+                   completed_at DOUBLE PRECISION,
+                   activity     TEXT
                )"""
         )
+        # Migration for tables created before the activity column:
+        try:
+            cur.execute("ALTER TABLE runs ADD COLUMN activity TEXT")
+        except Exception:  # column already exists
+            pass
     conn.commit()
 
 
@@ -84,11 +90,13 @@ def _connect() -> sqlite3.Connection:
                updated_at REAL NOT NULL
            )"""
     )
-    # Lightweight migration for the timing columns (added for scorecards):
-    # older DBs simply lack them; "duplicate column name" is ignored.
-    for col in ("started_at", "completed_at"):
+    # Lightweight migrations for columns added after v1 (timing for
+    # scorecards, activity events for the agent feed): older DBs simply
+    # lack them; "duplicate column name" is ignored.
+    for col, typ in (("started_at", "REAL"), ("completed_at", "REAL"),
+                     ("activity", "TEXT")):
         try:
-            conn.execute(f"ALTER TABLE runs ADD COLUMN {col} REAL")
+            conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
         except sqlite3.OperationalError:
             pass  # column already exists
     return conn
@@ -108,6 +116,7 @@ def save(
     prompt: str = "",
     started_at: Optional[float] = None,
     completed_at: Optional[float] = None,
+    activity: Optional[List[Dict[str, Any]]] = None,
 ) -> None:
     """Upsert a run snapshot. Never raises."""
     if _broken:
@@ -121,8 +130,8 @@ def save(
                     with conn.cursor() as cur:
                         cur.execute(
                             """INSERT INTO runs (run_id, status, logs, files, prompt, updated_at,
-                                                  started_at, completed_at)
-                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                                                  started_at, completed_at, activity)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                                ON CONFLICT (run_id) DO UPDATE SET
                                    status = EXCLUDED.status,
                                    logs = EXCLUDED.logs,
@@ -130,7 +139,8 @@ def save(
                                    prompt = EXCLUDED.prompt,
                                    updated_at = EXCLUDED.updated_at,
                                    started_at = EXCLUDED.started_at,
-                                   completed_at = EXCLUDED.completed_at""",
+                                   completed_at = EXCLUDED.completed_at,
+                                   activity = COALESCE(EXCLUDED.activity, runs.activity)""",
                             (
                                 run_id,
                                 status,
@@ -140,6 +150,7 @@ def save(
                                 time.time(),
                                 started_at,
                                 completed_at,
+                                json.dumps(activity) if activity is not None else None,
                             ),
                         )
                     conn.commit()
@@ -151,8 +162,8 @@ def save(
             try:
                 conn.execute(
                     """INSERT INTO runs (run_id, status, logs, files, prompt, updated_at,
-                                          started_at, completed_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                                          started_at, completed_at, activity)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(run_id) DO UPDATE SET
                            status = excluded.status,
                            logs = excluded.logs,
@@ -160,7 +171,8 @@ def save(
                            prompt = excluded.prompt,
                            updated_at = excluded.updated_at,
                            started_at = excluded.started_at,
-                           completed_at = excluded.completed_at""",
+                           completed_at = excluded.completed_at,
+                           activity = COALESCE(excluded.activity, runs.activity)""",
                     (
                         run_id,
                         status,
@@ -170,6 +182,7 @@ def save(
                         time.time(),
                         started_at,
                         completed_at,
+                        json.dumps(activity) if activity is not None else None,
                     ),
                 )
                 conn.commit()
@@ -191,7 +204,7 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
                     _pg_ensure_table(conn)
                     with conn.cursor() as cur:
                         cur.execute(
-                            """SELECT status, logs, files, prompt, started_at, completed_at
+                            """SELECT status, logs, files, prompt, started_at, completed_at, activity
                                FROM runs WHERE run_id = %s""",
                             (run_id,),
                         )
@@ -202,7 +215,7 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
                 conn = _connect()
                 try:
                     row = conn.execute(
-                        """SELECT status, logs, files, prompt, started_at, completed_at
+                        """SELECT status, logs, files, prompt, started_at, completed_at, activity
                            FROM runs WHERE run_id = ?""",
                         (run_id,),
                     ).fetchone()
@@ -210,6 +223,10 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
                     conn.close()
         if row is None:
             return None
+        try:
+            activity = json.loads(row[6]) if row[6] else []
+        except (TypeError, ValueError):
+            activity = []
         return {
             "status": row[0],
             "logs": json.loads(row[1]),
@@ -217,6 +234,7 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
             "prompt": row[3],
             "started_at": row[4],
             "completed_at": row[5],
+            "activity": activity,
         }
     except Exception as e:  # noqa: BLE001
         _fail(e)

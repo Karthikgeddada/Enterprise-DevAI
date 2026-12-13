@@ -41,6 +41,7 @@ def _persist(run_id: str) -> None:
             run.get("prompt", ""),
             started_at=run.get("started_at"),
             completed_at=run.get("completed_at"),
+            activity=run.get("activity"),
         )
 
 
@@ -72,6 +73,7 @@ def _load(run_id: str) -> Optional[Dict[str, Any]]:
         "prompt": data.get("prompt", ""),
         "started_at": data.get("started_at"),
         "completed_at": data.get("completed_at"),
+        "activity": list(data.get("activity", [])),
     }
     _runs[run_id] = run
     return run
@@ -139,6 +141,66 @@ def _dedupe_files(files: List[Dict[str, str]]) -> List[Dict[str, str]]:
     return out
 
 
+# ---------------------------------------------------------------- activity
+# Structured activity events for the agent feed in the UI (Genie-style):
+#   {"type": "thought", "text": "Analyzing requirements..."}
+#   {"type": "file",    "action": "created"|"edited", "path": "app.py"}
+#   {"type": "tool",    "label": "Generating test suite",
+#                      "status": "running"|"done"|"failed", "detail": "..."}
+# Every event carries a ts; the SSE feed ships the whole list and the
+# frontend renders it. Emitters never raise.
+
+def _add_activity(run_id: str, entry: Dict[str, Any]) -> None:
+    run = _runs.get(run_id)
+    if run is None:
+        return
+    run.setdefault("activity", []).append({"ts": round(time.time(), 3), **entry})
+    _persist(run_id)
+
+
+def _tool_begin(run_id: str, label: str) -> None:
+    """Open a tool row (renders with a live spinner in the UI)."""
+    _add_activity(run_id, {"type": "tool", "label": label, "status": "running"})
+
+
+def _tool_end(run_id: str, label: str, status: str = "done", detail: str = "") -> None:
+    """Close the most recent running tool event with this label."""
+    run = _runs.get(run_id)
+    if run is not None:
+        for ev in reversed(run.get("activity", [])):
+            if (ev.get("type") == "tool" and ev.get("label") == label
+                    and ev.get("status") == "running"):
+                ev["status"] = status
+                if detail:
+                    ev["detail"] = detail
+                ev["ended_ts"] = round(time.time(), 3)
+                _persist(run_id)
+                return
+    # No matching begin (e.g. a restarted server rehydrated mid-run):
+    # record the outcome as its own event so the UI stays truthful.
+    _add_activity(run_id, {"type": "tool", "label": label,
+                           "status": status, "detail": detail})
+
+
+def _file_events(run_id: str, raw_files: Any) -> int:
+    """Emit one 'created/edited file' event per generated file. Returns the
+    count of events emitted (0 when the payload is unusable)."""
+    n = 0
+    for f in raw_files if isinstance(raw_files, list) else []:
+        if not isinstance(f, dict):
+            continue
+        path = _sanitize_path(f.get("path"))
+        if not path:
+            continue
+        _add_activity(run_id, {
+            "type": "file",
+            "action": "edited" if f.get("action") == "modify" else "created",
+            "path": path,
+        })
+        n += 1
+    return n
+
+
 async def _run_pipeline(run_id: str, prompt: str, base_files: Optional[List[Dict[str, str]]] = None) -> None:
     """Dispatch to the selected pipeline engine.
 
@@ -151,6 +213,10 @@ async def _run_pipeline(run_id: str, prompt: str, base_files: Optional[List[Dict
 
     def log(msg: Any) -> None:
         run["logs"].append(str(msg))
+        # Every log line doubles as a 'thought' in the activity feed, so
+        # both pipeline engines stream the narrative without agent changes.
+        run.setdefault("activity", []).append(
+            {"ts": round(time.time(), 3), "type": "thought", "text": str(msg)})
         _persist(run_id)  # every log line is a state checkpoint
 
     engine = os.getenv("PIPELINE_ENGINE", "custom").strip().lower()
@@ -184,72 +250,96 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: Optional[Li
 
     def log(msg: Any) -> None:
         run["logs"].append(str(msg))
+        # Mirror the narrative into the activity feed (Genie-style thoughts).
+        run.setdefault("activity", []).append(
+            {"ts": round(time.time(), 3), "type": "thought", "text": str(msg)})
         _persist(run_id)  # every log line is a state checkpoint
 
     try:
         run["status"] = "analyzing_requirements"
         log("Analyzing requirements...")
+        _tool_begin(run_id, "Analyzing requirements")
         requirements = await requirement_agent(prompt)
+        _tool_end(run_id, "Analyzing requirements", "done", "Requirements extracted")
         log("Requirements extracted.")
 
         run["status"] = "designing_architecture"
         log("Designing architecture...")
+        _tool_begin(run_id, "Designing architecture")
         architecture = await architect_agent(prompt, requirements)
         log("Architecture designed.")
         # Persist the design doc + Mermaid diagram as project files when the
         # architect included a mermaid block (empty otherwise).
         arch_files = architecture_files(architecture)
+        _tool_end(run_id, "Designing architecture", "done",
+                  f"{len(arch_files)} design file(s)" if arch_files else "")
 
         run["status"] = "generating_code"
+        _tool_begin(run_id, "Writing project files")
         if base_files:
             log(f"Continuing development on the existing project ({len(base_files)} files)...")
-            code_files = _sanitize_files(
-                await coder_agent(
-                    user_request=prompt,
-                    task_title="Apply the requested change to the existing project",
-                    task_description=architecture,
-                    context=_project_context(base_files),
-                )
+            raw_code = await coder_agent(
+                user_request=prompt,
+                task_title="Apply the requested change to the existing project",
+                task_description=architecture,
+                context=_project_context(base_files),
             )
+            _file_events(run_id, raw_code)
+            code_files = _sanitize_files(raw_code)
             if not code_files:
                 raise RuntimeError("Code generation returned no usable files.")
             code_files = _merge_files(base_files, code_files)
             log(f"Project updated — now {len(code_files)} files.")
         else:
             log("Generating code files...")
-            code_files = _sanitize_files(
-                await coder_agent(
-                    user_request=prompt,
-                    task_title="Generate the full project",
-                    task_description=architecture,
-                    context="",
-                )
+            raw_code = await coder_agent(
+                user_request=prompt,
+                task_title="Generate the full project",
+                task_description=architecture,
+                context="",
             )
+            _file_events(run_id, raw_code)
+            code_files = _sanitize_files(raw_code)
             if not code_files:
                 raise RuntimeError("Code generation returned no usable files.")
             log(f"Generated {len(code_files)} code files.")
+        _tool_end(run_id, "Writing project files", "done", f"{len(code_files)} file(s)")
 
         run["status"] = "reviewing"
         log("Reviewing code...")
+        _tool_begin(run_id, "Reviewing code")
         review = await reviewer_agent(code_files)
+        _tool_end(run_id, "Reviewing code", "done", "Review complete")
         log(f"Review: {str(review)[:200]}")
 
         run["status"] = "debugging"
         log("Applying fixes if needed...")
+        _tool_begin(run_id, "Applying self-heal fixes")
         fixed = _sanitize_files(await debugger_agent(code_files, review))
         if fixed:
             code_files = fixed
+        _tool_end(run_id, "Applying self-heal fixes", "done",
+                  f"{len(fixed)} file(s) patched" if fixed else "No fixes needed")
 
         run["status"] = "testing"
         log("Generating tests...")
-        test_files = _sanitize_files(await tester_agent(code_files))
+        _tool_begin(run_id, "Generating test suite")
+        raw_tests = await tester_agent(code_files)
+        _file_events(run_id, raw_tests)
+        test_files = _sanitize_files(raw_tests)
         log(f"Generated {len(test_files)} test files.")
+        _tool_end(run_id, "Generating test suite", "done", f"{len(test_files)} test file(s)")
 
         run["status"] = "documenting"
         log("Writing documentation...")
-        docs_files = _sanitize_files(await documentation_agent(code_files, requirements))
+        _tool_begin(run_id, "Writing documentation")
+        raw_docs = await documentation_agent(code_files, requirements)
+        _file_events(run_id, raw_docs)
+        docs_files = _sanitize_files(raw_docs)
         log(f"Generated {len(docs_files)} documentation files.")
+        _tool_end(run_id, "Writing documentation", "done", f"{len(docs_files)} doc file(s)")
 
+        _tool_begin(run_id, "Packaging project")
         await packager_agent({
             "run_id": run_id,
             "code_files": code_files,
@@ -257,12 +347,21 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: Optional[Li
             "docs_files": arch_files + docs_files,
         })
 
+        _tool_end(run_id, "Packaging project", "done", "ZIP ready")
+
         run["files"] = _dedupe_files(arch_files + code_files + test_files + docs_files)
         run["status"] = "completed"
         run["completed_at"] = time.time()  # scorecard duration (custom engine)
         log("Done. Project packaged as ZIP.")
     except Exception as e:  # surface every failure to the UI, never crash the app
         run["status"] = "failed"
+        # Close whatever stage tool was in flight so the feed shows ✕ on it.
+        for ev in reversed(run.get("activity", [])):
+            if ev.get("type") == "tool" and ev.get("status") == "running":
+                ev["status"] = "failed"
+                ev["detail"] = str(e)[:200]
+                ev["ended_ts"] = round(time.time(), 3)
+                break
         log(f"FAILED: {e}")
 
 
@@ -359,6 +458,7 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
                 ([f"Model tier: {model_tier}."] if model_tier else []) +
                 ([f"User edits applied: {len(edits)} file(s)."] if edits else []),
         "files": [],
+        "activity": [],
         "prompt": prompt.strip(),
         "started_at": time.time(),  # scorecard duration
     }
@@ -383,7 +483,11 @@ def get_status(run_id: str) -> Optional[Dict[str, Any]]:
     run = _load(run_id)
     if not run:
         return None
-    return {"status": run["status"], "logs": list(run["logs"])}
+    return {
+        "status": run["status"],
+        "logs": list(run["logs"]),
+        "activity": list(run.get("activity", [])),
+    }
 
 
 def get_files(run_id: str) -> Optional[List[Dict[str, str]]]:

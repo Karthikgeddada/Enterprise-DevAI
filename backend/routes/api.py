@@ -57,16 +57,17 @@ async def get_project_status(run_id: str):
         raise HTTPException(status_code=404, detail="Run not found")
     return {
         "status": state["status"],
-        "logs": state["logs"]
+        "logs": state["logs"],
+        "activity": state.get("activity", []),
     }
 
 @router.get("/stream/{run_id}")
 async def stream_run(run_id: str):
-    """Server-Sent Events feed of a run's live status and logs.
+    """Server-Sent Events feed of a run's live status, logs and activity.
 
-    Emits one event whenever status or logs change, then closes on a terminal
-    status. Read-only like /status, so it stays open (scoped by unguessable
-    run ids). The frontend keeps 2s polling as automatic fallback.
+    Emits one event whenever status, logs or activity change, then closes on
+    a terminal status. Read-only like /status, so it stays open (scoped by
+    unguessable run ids). The frontend keeps 2s polling as automatic fallback.
     """
     if not get_status(run_id):
         raise HTTPException(status_code=404, detail="Run not found")
@@ -78,7 +79,11 @@ async def stream_run(run_id: str):
             state = get_status(run_id)
             if state is None:
                 return
-            payload = json.dumps({"status": state["status"], "logs": state["logs"]})
+            payload = json.dumps({
+                "status": state["status"],
+                "logs": state["logs"],
+                "activity": state.get("activity", []),
+            })
             if payload != last:
                 last = payload
                 idle = 0

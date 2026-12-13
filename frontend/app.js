@@ -308,6 +308,12 @@ function resetUI(isContinue) {
     $("logsTerminal").textContent = isContinue
         ? "Applying your change…"
         : "Your team is assembling…";
+    const feed = $("activityFeed");
+    if (feed) feed.innerHTML = "";
+    const planHead = $("planHead");
+    if (planHead) planHead.classList.remove("hidden");
+    const planProgress = $("planProgress");
+    if (planProgress) planProgress.textContent = "0 of 6 done";
     $("runLabel").textContent = isContinue ? "UPDATING PROJECT" : "BUILDING PROJECT";
     $("promptInput").placeholder = "Describe the project you want to build…";
     $("newProjectBtn").classList.add("hidden");
@@ -409,6 +415,7 @@ function startStream(runId) {
 
 function handleProgress(data) {
     updateLogs(data.logs);
+    renderActivity(data.activity || logsToActivity(data.logs));
     updateTracker(data.status);
     if (data.status === "completed" || data.status === "failed") {
         finishRun(data);
@@ -438,6 +445,7 @@ async function pollStatus() {
         const data = await res.json();
 
         updateLogs(data.logs);
+        renderActivity(data.activity || logsToActivity(data.logs));
         updateTracker(data.status);
 
         if (data.status === "completed" || data.status === "failed") {
@@ -463,6 +471,14 @@ function updateTracker(status) {
     const order = ["requirements", "architecture", "coding", "review", "testing", "docs"];
     const activeIdx = stepData.step ? order.indexOf(stepData.step) : -1;
 
+    // Plan progress pill: "2 of 6 done" next to the step list.
+    const planProgress = $("planProgress");
+    if (planProgress) {
+        const doneCount = status === "completed" ? order.length
+            : (activeIdx === -1 ? 0 : activeIdx);
+        planProgress.textContent = `${doneCount} of ${order.length} done`;
+    }
+
     document.querySelectorAll("#stepsList li").forEach((li, idx) => {
         li.className = "";
         if (status === "completed") {
@@ -476,6 +492,100 @@ function updateTracker(status) {
     if (status === "completed") setStatus("Complete");
     else if (status === "failed") setStatus("Failed");
     else if (stepData.step) setStatus(`Building · ${stepData.pct}%`);
+}
+
+/* ---------- Agent activity feed (Genie-style) ----------
+ * Renders the run's structured activity events: collapsible Thoughts
+ * blocks, "Created/Edited file" chips and tool rows (spinner while the
+ * agent works, ✓ + detail when it finishes). Runs without structured
+ * activity fall back to rendering the log lines as thoughts. */
+let activityTicker = null;
+
+function logsToActivity(logs) {
+    return (logs || []).map((l) => ({ type: "thought", text: String(l) }));
+}
+
+function renderActivity(activity) {
+    const feed = $("activityFeed");
+    if (!feed || !activity || !activity.length) return;
+    feed.innerHTML = "";
+    let thoughts = [];
+
+    const flushThoughts = () => {
+        if (!thoughts.length) return;
+        const d = document.createElement("details");
+        d.className = "act act-thought";
+        const s = document.createElement("summary");
+        s.innerHTML = '<span class="act-ic">✦</span><span>Thoughts</span>';
+        const body = document.createElement("div");
+        body.className = "act-body";
+        body.textContent = thoughts.join("\n");
+        d.appendChild(s);
+        d.appendChild(body);
+        feed.appendChild(d);
+        thoughts = [];
+    };
+
+    for (const ev of activity) {
+        if (ev.type === "thought") {
+            thoughts.push(ev.text || "");
+            continue;
+        }
+        flushThoughts();
+        if (ev.type === "file") {
+            const row = document.createElement("div");
+            row.className = "act act-file";
+            const edited = ev.action === "edited";
+            row.innerHTML = `<span class="act-ic">${edited ? "✎" : "＋"}</span>` +
+                `<span class="act-verb">${edited ? "Edited file" : "Created file"}</span>` +
+                '<span class="act-path"></span>';
+            row.querySelector(".act-path").textContent = ev.path || "";
+            feed.appendChild(row);
+        } else if (ev.type === "tool") {
+            const row = document.createElement("div");
+            row.className = `act act-tool ${ev.status || "running"}`;
+            if (ev.status === "running") {
+                row.innerHTML = '<span class="spinner act-spin"></span>' +
+                    '<span class="act-verb"></span>' +
+                    `<span class="act-timer" data-ts="${ev.ts || ""}"></span>`;
+            } else {
+                const ic = ev.status === "failed" ? "✕" : "✓";
+                row.innerHTML = `<span class="act-ic">${ic}</span>` +
+                    '<span class="act-verb"></span>' +
+                    (ev.detail ? '<span class="act-detail"></span>' : "");
+            }
+            row.querySelector(".act-verb").textContent = ev.label || "";
+            const det = row.querySelector(".act-detail");
+            if (det && ev.detail) det.textContent = ev.detail;
+            feed.appendChild(row);
+        }
+    }
+    flushThoughts();
+
+    // Keep only the newest thought block open (the live narrative).
+    const blocks = feed.querySelectorAll("details.act-thought");
+    blocks.forEach((b, i) => { b.open = i === blocks.length - 1; });
+    startTicker();
+}
+
+function startTicker() {
+    if (activityTicker) return;
+    activityTicker = setInterval(tickTimers, 1000);
+    tickTimers();
+}
+
+function tickTimers() {
+    // Live "Thinking… 8s"-style elapsed counters on running tool rows.
+    const timers = document.querySelectorAll(".act-timer");
+    if (!timers.length) {
+        if (activityTicker) { clearInterval(activityTicker); activityTicker = null; }
+        return;
+    }
+    timers.forEach((el) => {
+        const ts = parseFloat(el.dataset.ts);
+        if (!ts) return;
+        el.textContent = `${Math.max(0, Math.round(Date.now() / 1000 - ts))}s`;
+    });
 }
 
 /* ---------- Results: explorer tree + code view ---------- */

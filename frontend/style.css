@@ -809,3 +809,101 @@ textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4
 @media (max-width: 980px) {
     .template-bar .template-chip { padding: 3px 8px; font-size: 11px; }
 }
+
+/* ---------- Agent activity feed (Genie-style thoughts / files / tools) ---------- */
+.plan-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 2px 2px;
+}
+.plan-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+.plan-progress {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+}
+.act-feed {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 2px 12px;
+}
+.act { font-size: 12.5px; line-height: 1.45; }
+
+/* Thoughts: collapsible narrative blocks */
+.act-thought {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--tile);
+    overflow: hidden;
+}
+.act-thought summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+}
+.act-thought summary::-webkit-details-marker { display: none; }
+.act-thought .act-ic { color: var(--accent); }
+.act-thought .act-body {
+    padding: 0 12px 10px 12px;
+    white-space: pre-wrap;
+    color: var(--text);
+    font-size: 12.5px;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+/* File chips: "Created file app.py" */
+.act-file {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    padding: 1px 4px;
+}
+.act-file .act-ic { color: var(--accent); font-weight: 700; }
+.act-file .act-verb { font-weight: 600; color: var(--text); }
+.act-file .act-path {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--accent);
+    word-break: break-all;
+}
+
+/* Tool rows: spinner while running, ✓/✕ + detail when finished */
+.act-tool {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 2px 4px;
+}
+.act-tool .act-verb { font-weight: 600; }
+.act-tool.running .act-verb { color: var(--muted); }
+.act-tool.done .act-ic { color: #30a14e; font-weight: 700; }
+.act-tool.failed .act-ic { color: #d73a49; font-weight: 700; }
+.act-tool .act-detail { color: var(--faint); font-size: 11.5px; }
+.act-tool .act-spin {
+    width: 12px;
+    height: 12px;
+    border-width: 2px;
+    flex: none;
+    align-self: center;
+}
+.act-timer {
+    color: var(--faint);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
