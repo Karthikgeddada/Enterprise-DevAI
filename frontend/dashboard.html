@@ -2,9 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enterprise DevAI</title>
-<meta name="claude:search" content="Enterprise DevAI SaaS workspace preview. A dashboard with usage stats, a projects table and an API settings page for an AI code generation platform. Clean white and blue Apple-style design with light and dark themes, similar to a developer admin console.">
 <style>
 :root{
   --bg:#fff; --side:#f5f5f7; --ink:#1d1d1f; --ink-2:#515154; --ink-3:#86868b; --line:#e5e5ea; --hover:rgba(0,0,0,.05);
@@ -100,6 +99,32 @@ label{display:block;font-weight:500;font-size:13px;margin-bottom:6px}label small
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
+.wgrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:14px;align-items:start}
+.wl{padding:0;overflow:hidden}
+.ftabs{display:flex;gap:2px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--side);overflow-x:auto}
+.ftab{padding:6px 12px;border-radius:8px;font:12.5px var(--mono);color:var(--ink-2);white-space:nowrap}
+.ftab:hover{background:var(--hover)}.ftab.on{background:var(--bg);color:var(--blue);box-shadow:0 0 0 .5px var(--line)}
+.cv{font:12.5px/1.75 var(--mono);min-height:340px;max-height:60vh;overflow:auto;padding:10px 0}
+.cl{display:flex}.cl i{flex:none;width:48px;text-align:right;padding-right:14px;color:var(--ink-3);opacity:.6;font-style:normal;user-select:none}
+.cl span{white-space:pre;padding-right:16px}.cl.add{background:rgba(52,199,89,.14)}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--hover);border-radius:10px;padding:2px;margin-bottom:10px}
+.seg button{padding:7px;border-radius:8px;font-weight:500;color:var(--ink-2);transition:background .2s,color .2s}
+.seg button.on{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.wr textarea{width:100%;height:92px;resize:none;margin-top:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font:inherit;line-height:1.5}
+.wr textarea:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px var(--soft)}
+.wr .btn{width:100%;justify-content:center;margin-top:12px;height:38px}.wr .btn:disabled{opacity:.6;cursor:default}
+.steps{margin-top:20px;display:flex;flex-direction:column}
+.step{display:flex;gap:12px;position:relative;padding-bottom:14px}.step:last-child{padding-bottom:0}
+.step::before{content:"";position:absolute;left:10px;top:22px;bottom:-2px;width:2px;background:var(--line)}.step:last-child::before{display:none}
+.sd{width:22px;height:22px;border-radius:50%;background:var(--bg);box-shadow:0 0 0 1.5px var(--line);display:grid;place-items:center;flex:none;z-index:1;transition:all .3s var(--ease);color:#fff}
+.sd svg{width:12px;height:12px;stroke-width:3;opacity:0}
+.step b{display:block;font-size:13.5px;line-height:1.3}.step small{color:var(--ink-3);font-size:12px}
+.step.run .sd{box-shadow:0 0 0 2px var(--blue);animation:pl 1.2s infinite}
+.step.done .sd{background:var(--blue);box-shadow:none}.step.done .sd svg{opacity:1}.step.done::before{background:var(--blue)}
+@keyframes pl{50%{box-shadow:0 0 0 5px var(--soft),0 0 0 2px var(--blue)}}
+.exp{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}.exp .btn{width:auto;margin:0;height:32px;font-size:12.5px}
+@media (max-width:1000px){.wgrid{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body data-theme="light">
@@ -112,7 +137,7 @@ label{display:block;font-weight:500;font-size:13px;margin-bottom:6px}label small
       <div class="nav-t">PLATFORM</div>
       <a class="link" href="#/dashboard" data-r="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>Overview</a>
       <a class="link" href="#/projects" data-r="projects"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>Projects</a>
-      <a class="link" href="index.html" title="Opens the IDE in your app"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>Open IDE</a>
+      <a class="link" href="#/workspace" data-r="workspace"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>Workspace</a>
     </nav>
     <nav aria-label="Admin">
       <div class="nav-t">ADMIN</div>
@@ -128,7 +153,7 @@ label{display:block;font-weight:500;font-size:13px;margin-bottom:6px}label small
       <span class="sp"></span>
       <span class="pill" id="conn"><span class="dot off"></span>Checking API…</span>
       <button class="ibtn" id="theme" aria-label="Toggle light and dark theme"><svg viewBox="0 0 24 24" id="themeIcon"></svg></button>
-      <a class="btn" href="index.html" title="Opens the IDE in your app"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M12 5v14M5 12h14"/></svg>New project</a>
+      <a class="btn" href="#/workspace"><svg viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M12 5v14M5 12h14"/></svg>New project</a>
     </header>
     <main class="view" id="view" tabindex="-1"></main>
   </div>
@@ -213,7 +238,7 @@ async function load() {
 const when = d => d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
 const rows = list => list.length ? `<table><thead><tr><th>Project</th><th>Engine</th><th>Provider</th><th>Created</th><th>Status</th></tr></thead><tbody>${
   list.map(p => `<tr class="r" tabindex="0" data-id="${esc(p.id)}"><td><b>${esc(p.name)}</b></td><td>${esc(p.engine || 'Custom')}</td><td>${esc(p.provider || '')}</td><td>${when(p.created_at)}</td><td><span class="tag ${p.status === 'running' ? 'run' : p.status === 'failed' ? 'fail' : ''}">${p.status === 'running' ? 'Running' : p.status === 'failed' ? 'Failed' : 'Ready'}</span></td></tr>`).join('')
-}</tbody></table>` : `<div class="empty"><b>No projects yet</b>Describe what you want to build in the IDE and it will appear here.<br><br><a class="btn" href="index.html">Start building</a></div>`;
+}</tbody></table>` : `<div class="empty"><b>No projects yet</b>Describe what you want to build in the IDE and it will appear here.<br><br><a class="btn" href="#/workspace">Start building</a></div>`;
 
 const views = {
   dashboard() {
@@ -234,7 +259,7 @@ const views = {
     </div>`;
   },
   projects() {
-    return `<div class="wrap"><div class="head"><div><h1>Projects</h1><p class="lead">Everything DevAI has generated for your team.</p></div><a class="btn" href="index.html">New project</a></div>
+    return `<div class="wrap"><div class="head"><div><h1>Projects</h1><p class="lead">Everything DevAI has generated for your team.</p></div><a class="btn" href="#/workspace">New project</a></div>
       <div class="card" id="plist">${rows(filtered())}</div></div>`;
   },
   settings() {
@@ -250,6 +275,67 @@ const views = {
 };
 const filtered = () => { const q = $('#q').value.trim().toLowerCase(); return state.projects.filter(p => p.name.toLowerCase().includes(q)); };
 
+
+/* ---------- Workspace (IDE view) ---------- */
+const DEMO_FILES = {
+  'app/main.py': ['from fastapi import FastAPI, Depends','from .repository import ItemRepo','','app = FastAPI(title="Inventory API")','','# List items at or below their reorder level','@app.get("/items/low-stock")','async def low_stock(repo: ItemRepo = Depends()):','    return await repo.below_threshold()'],
+  'app/models.py': ['from pydantic import BaseModel','','class Item(BaseModel):','    sku: str','    quantity: int = 0','    reorder_level: int = 10'],
+  'app/repository.py': ['class ItemRepo:','    # SQLite today, Postgres later: same interface','    async def below_threshold(self):','        return await self.db.fetch_all(','            "SELECT * FROM items WHERE quantity <= reorder_level"','        )']
+};
+const STEPS = [['Plan','Break the request into tasks'],['Generate','Write code for each task'],['Review','Check quality and security'],['Test','Run the generated tests'],['Package','Prepare ZIP and patch']];
+const tick = '<svg viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></svg>';
+const ws = { id: null, engine: 'Custom', busy: false, file: 'app/main.py', files: Object.keys(DEMO_FILES).map(p => ({ path: p, status: '' })) };
+
+views.workspace = () => {
+  const opts = (state.models.length ? state.models.flatMap(m => (m.models || []).map(x => `${m.label || m.provider} · ${x}`)) : ['OpenRouter · default', 'Google Gemini', 'Groq', 'DeepSeek', 'Ollama · local']).map(o => `<option>${esc(o)}</option>`).join('');
+  return `<div class="wrap"><div class="head"><div><h1>Workspace</h1><p class="lead">Describe what to build, then review the generated files.</p></div></div>
+  <div class="wgrid">
+    <div class="card wl"><div class="ftabs" id="ftabs"></div><div class="cv" id="cv" tabindex="0" aria-label="Code viewer"></div></div>
+    <div class="card wr">
+      <div class="seg" id="seg"><button class="on" data-e="Custom">Custom</button><button data-e="LangGraph">LangGraph</button></div>
+      <select class="in" id="model" aria-label="Model">${opts}</select>
+      <textarea id="prompt" aria-label="What should DevAI build?">Build an inventory REST API with stock levels and low-stock alerts.</textarea>
+      <button class="btn" id="gen">Generate</button>
+      <div class="steps" id="steps">${STEPS.map(s => `<div class="step"><span class="sd">${tick}</span><div><b>${s[0]}</b><small>${s[1]}</small></div></div>`).join('')}</div>
+      <div class="exp"><button class="btn ghost" data-x="zip">Download ZIP</button><button class="btn ghost" data-x="github">Export to GitHub</button><button class="btn ghost" data-x="patch">Copy patch</button></div>
+    </div></div></div>`;
+};
+
+async function showFile(path) {
+  ws.file = path;
+  $('#ftabs').innerHTML = ws.files.map(f => `<button class="ftab ${f.path === path ? 'on' : ''}" data-p="${esc(f.path)}">${esc(f.path.split('/').pop())}</button>`).join('');
+  let content = (DEMO_FILES[path] || ['']).join('\n'), changed = [];
+  if (ws.id && !state.demo) { try { const r = await api(D.ENDPOINTS.file(ws.id, path)); content = r.content; changed = r.changed_lines || []; } catch (e) { toast(e.message); } }
+  $('#cv').innerHTML = content.split('\n').map((l, i) => `<div class="cl ${changed.includes(i + 1) ? 'add' : ''}"><i>${i + 1}</i><span>${esc(l)}</span></div>`).join('');
+}
+async function initWorkspace() {
+  ws.id = new URLSearchParams(location.hash.split('?')[1] || '').get('id');
+  if (ws.id && !state.demo) { try { const f = await api(D.ENDPOINTS.files(ws.id)); if (f.length) { ws.files = f; ws.file = f[0].path; } } catch (e) { toast(e.message); } }
+  if (!$('#cv')) return;
+  showFile(ws.file);
+}
+async function generate() {
+  if (ws.busy) return; ws.busy = true; $('#gen').disabled = true;
+  const steps = $$('#steps .step'); steps.forEach(s => s.className = 'step');
+  const body = JSON.stringify({ prompt: $('#prompt').value, engine: ws.engine.toLowerCase(), model: $('#model').value });
+  const call = state.demo ? Promise.resolve() : api(D.ENDPOINTS.generate, { method: 'POST', body }).catch(e => { toast(e.message); });
+  const fast = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  for (const s of steps) { s.classList.add('run'); await new Promise(r => setTimeout(r, fast ? 40 : 650)); s.className = 'step done'; }
+  await call; ws.busy = false; $('#gen').disabled = false;
+  toast(state.demo ? 'Demo run complete. Connect your API to generate for real.' : 'Generation complete');
+  if (!state.demo) load();
+}
+document.addEventListener('click', async e => {
+  const p = e.target.closest('.ftab'); if (p) showFile(p.dataset.p);
+  const s = e.target.closest('#seg button'); if (s) { ws.engine = s.dataset.e; $$('#seg button').forEach(b => b.classList.toggle('on', b === s)); }
+  if (e.target.closest('#gen')) generate();
+  const x = e.target.closest('[data-x]'); if (!x) return;
+  if (state.demo || !ws.id) return toast('Open a generated project first');
+  if (x.dataset.x === 'zip') location.href = conn.base + D.ENDPOINTS.zip(ws.id);
+  else if (x.dataset.x === 'patch') { try { const r = await fetch(conn.base + D.ENDPOINTS.patch(ws.id), { headers: conn.key ? { 'X-API-Key': conn.key } : {} }); await navigator.clipboard.writeText(await r.text()); toast('Patch copied'); } catch (er) { toast('Could not copy the patch'); } }
+  else { const repo = prompt('GitHub repository (owner/name)'); if (repo) { try { await api(D.ENDPOINTS.github(ws.id), { method: 'POST', body: JSON.stringify({ repo }) }); toast('Exported to GitHub'); } catch (er) { toast(er.message); } } }
+});
+
 /* ---------- Router ---------- */
 function route() {
   const r = (location.hash.replace('#/', '') || 'dashboard').split('?')[0];
@@ -257,11 +343,12 @@ function route() {
   $('#view').innerHTML = views[name]();
   $$('.link[data-r]').forEach(a => a.classList.toggle('on', a.dataset.r === name));
   $('#shell').classList.remove('open');
+  if (name === 'workspace') initWorkspace();
 }
 addEventListener('hashchange', route);
 
 document.addEventListener('click', e => {
-  const tr = e.target.closest('tr.r'); if (tr) toast('Opens this project in the IDE in your app');
+  const tr = e.target.closest('tr.r'); if (tr) location.hash = `#/workspace?id=${tr.dataset.id}`;
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr.r')) e.target.click(); });
 $('#q').addEventListener('input', () => { if (location.hash.includes('projects')) $('#plist').innerHTML = rows(filtered()); else if ($('#q').value) location.hash = '#/projects'; });
@@ -280,7 +367,7 @@ const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4
 /* Same theme key as the IDE (index.html) so light/dark follows across pages */
 function setTheme(t) { document.body.dataset.theme = t; $('#themeIcon').innerHTML = t === 'dark' ? SUN : MOON; try { localStorage.setItem('dtai-theme', t); } catch {} }
 let th = null; try { th = localStorage.getItem('dtai-theme'); } catch {}
-setTheme(th || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light'));
+setTheme(th || 'light'); // white by default; the toggle remains optional
 $('#theme').onclick = () => setTheme(document.body.dataset.theme === 'dark' ? 'light' : 'dark');
 
 route(); load();
