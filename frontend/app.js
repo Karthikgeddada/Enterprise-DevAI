@@ -361,11 +361,7 @@ $("generateBtn").addEventListener("click", async () => {
         if (pendingEditedFiles && pendingEditedFiles.length) {
             body.edited_files = pendingEditedFiles; // user's Monaco edits ride along
         }
-        const model = $("modelSelect").value || "auto";
-        if (model && model !== "auto") body.provider = model;
-        // OpenRouter model tier: "free" (default, $0) or "premium".
-        const tierVal = $("tierSelect").value;
-        if (!$("tierSelect").classList.contains("hidden") && tierVal) body.model_tier = tierVal;
+        // Provider/model tier: the server default (deployment config) applies.
         const headers = { "Content-Type": "application/json" };
         if (window.API_KEY) headers["X-API-Key"] = window.API_KEY;
         const res = await fetch(`${API}/generate`, {
@@ -1183,98 +1179,9 @@ function setDownloadButtons(runId) {
     $("downloadWsBtn").classList.remove("hidden");
 }
 
-/* ---------- Model selector (GET /models, per-run provider choice) ---------- */
-async function initModelSelect() {
-    const sel = $("modelSelect");
-    try {
-        const res = await fetch(`${API}/models`);
-        const data = await res.json();
-        const choices = data.choices || [];
-        if (!choices.length) return;
-
-        for (const c of choices) {
-            const opt = document.createElement("option");
-            opt.value = c.id;
-            opt.textContent = c.label;
-            sel.appendChild(opt);
-        }
-
-        const saved = localStorage.getItem("dtai-provider");
-        if (saved && choices.some((c) => c.id === saved)) sel.value = saved;
-        sel.addEventListener("change", () => {
-            localStorage.setItem("dtai-provider", sel.value);
-            syncTierSelect();
-        });
-
-        // Only show the selector when there is a real choice to make.
-        if (choices.length > 1) sel.classList.remove("hidden");
-        initTierSelect();
-    } catch (e) {
-        /* selector stays hidden — provider falls back to server default */
-    }
-}
-initModelSelect();
-
-/* ---------- Model tier selector (OpenRouter: free default, premium opt-in) ---------- */
-function initTierSelect() {
-    const tier = $("tierSelect");
-    tier.innerHTML = "";
-    for (const [value, label] of [
-        ["free", "Model: Free (Nemotron 3 Ultra)"],
-        ["premium", "Model: Premium (DeepSeek Flash)"],
-    ]) {
-        const opt = document.createElement("option");
-        opt.value = value;
-        opt.textContent = label;
-        tier.appendChild(opt);
-    }
-    const saved = localStorage.getItem("dtai-tier");
-    if (saved === "free" || saved === "premium") tier.value = saved;
-    tier.addEventListener("change", () => {
-        localStorage.setItem("dtai-tier", tier.value);
-    });
-    syncTierSelect();
-}
-
-function syncTierSelect() {
-    // The tier only applies to OpenRouter runs — hide it when another
-    // provider is selected (or when providers aren't configurable).
-    const provider = $("modelSelect").value || "auto";
-    const openrouterChosen = provider === "auto" || provider === "openrouter";
-    const openrouterConfigured = $("modelSelect").options.length > 1;
-    $("tierSelect").classList.toggle("hidden",
-        !(openrouterChosen && openrouterConfigured));
-}
-
-/* ---------- Template gallery (GET /templates, one-click prompts) ---------- */
-async function initTemplates() {
-    const bar = $("templateBar");
-    try {
-        const res = await fetch(`${API}/templates`);
-        const data = await res.json();
-        const templates = data.templates || [];
-        if (!templates.length) return; // nothing to show
-
-        for (const t of templates) {
-            const chip = document.createElement("button");
-            chip.className = "chip template-chip";
-            chip.type = "button";
-            chip.textContent = `${t.icon} ${t.name}`;
-            chip.title = t.prompt;
-            chip.addEventListener("click", () => {
-                $("promptInput").value = t.prompt;
-                $("promptInput").focus();
-            });
-            bar.appendChild(chip);
-        }
-        bar.classList.remove("hidden");
-    } catch (e) {
-        /* gallery stays hidden — templates are a convenience, not a path */
-    }
-}
-initTemplates();
-
 /* ---------- Platform stats (GET /stats) ---------- */
+// Note: the per-run provider/tier selectors and template gallery chips were
+// removed from the UI — runs use the server's configured provider/tier.
 async function openStatsModal() {
     const body = $("statsBody");
     body.textContent = "Loading…";
