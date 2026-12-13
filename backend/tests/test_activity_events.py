@@ -253,3 +253,96 @@ class TestPipelineEmitsActivity:
         assert running and all(e["status"] != "running" for e in running)
         assert any(e["status"] == "failed" and "llm down" in e.get("detail", "")
                    for e in running)
+
+
+# ------------------------------------- agent-internal events + checking
+
+class TestAgentInternalEvents:
+    """Events emitted from INSIDE an agent (via services.activity) must land
+    in the run's activity feed when the pipeline set the emitter."""
+
+    def test_emitter_delivers_agent_internal_events(self, gs, monkeypatch):
+        import asyncio
+        from services import activity
+        from tests.test_activity_events import TestPipelineEmitsActivity
+        self._patch = TestPipelineEmitsActivity._patch_agents
+
+        calls = []
+
+        async def fake_requirement(prompt):
+            # Simulate what the real coder now does: report from inside.
+            activity.thought("agent-internal thought")
+            activity.tool_begin("Thinking · fake/model")
+            activity.tool_end("Thinking · fake/model", "done", "12ms · fake/model")
+            return {"summary": "s"}
+
+        self._patch(gs, monkeypatch)
+        monkeypatch.setattr(gs, "requirement_agent", fake_requirement)
+        gs._runs["run-ai"] = {"status": "starting", "logs": [], "files": [],
+                              "activity": [], "prompt": "p", "started_at": 1.0}
+        asyncio.run(gs._run_pipeline("run-ai", "p"))  # full dispatch: sets emitter
+
+        acts = gs._runs["run-ai"]["activity"]
+        assert any(e.get("type") == "thought" and e.get("text") == "agent-internal thought"
+                   for e in acts)
+        tools = {(e["label"], e["status"]): e for e in acts if e["type"] == "tool"}
+        assert tools[("Thinking · fake/model", "done")]["detail"] == "12ms · fake/model"
+
+    def test_helpers_are_noops_without_emitter(self):
+        from services import activity
+        activity.thought("x")          # must not raise
+        activity.tool_begin("y")
+        activity.tool_end("y", "done", "z")
+
+
+class TestCheckingCodeStep:
+    @staticmethod
+    def _run(gs, monkeypatch, passed=True, errors=None, warnings=None, boom=False):
+        import asyncio
+        import services.validation_service as vs
+        from tests.test_activity_events import TestPipelineEmitsActivity
+        TestPipelineEmitsActivity._patch_agents(gs, monkeypatch)
+
+        class FakeResult:
+            def __init__(self):
+                self.passed = passed and not boom
+                self.errors = [] if (passed or boom) else (errors or ["e1"])
+                self.warnings = [] if (passed or boom) else (warnings or ["w1"])
+
+        class FakeValidator:
+            def __init__(self):
+                if boom:
+                    raise RuntimeError("validator down")
+
+            def run_static_validation(self, project_id, files):
+                return FakeResult()
+
+        monkeypatch.setattr(vs, "ValidationService", FakeValidator)
+        gs._runs["run-ck"] = {"status": "starting", "logs": [], "files": [],
+                              "activity": [], "prompt": "p", "started_at": 1.0}
+        asyncio.run(gs._run_custom_pipeline("run-ck", "p"))
+        return gs._runs["run-ck"]
+
+    def test_passing_checks_shown_as_done(self, gs, monkeypatch):
+        run = self._run(gs, monkeypatch, passed=True)
+        assert run["status"] == "completed"
+        row = [e for e in run["activity"]
+               if e["type"] == "tool" and e["label"] == "Checking code"]
+        assert row and row[0]["status"] == "done"
+        assert row[0]["detail"] == "All static checks passed"
+
+    def test_failing_checks_shown_as_failed(self, gs, monkeypatch):
+        run = self._run(gs, monkeypatch, passed=False)
+        assert run["status"] == "completed"  # advisory: run still completes
+        row = [e for e in run["activity"]
+               if e["type"] == "tool" and e["label"] == "Checking code"]
+        assert row and row[0]["status"] == "failed"
+        assert "1 error(s)" in row[0]["detail"] and "1 warning(s)" in row[0]["detail"]
+
+    def test_validator_crash_never_fails_run(self, gs, monkeypatch):
+        run = self._run(gs, monkeypatch, boom=True)
+        assert run["status"] == "completed"
+        row = [e for e in run["activity"]
+               if e["type"] == "tool" and e["label"] == "Checking code"]
+        assert row and row[0]["status"] == "done"
+        assert "Checks skipped" in row[0]["detail"]

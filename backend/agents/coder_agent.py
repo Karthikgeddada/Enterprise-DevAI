@@ -7,6 +7,7 @@ from providers.base import GenerationRequest
 from providers.registry import get_registry
 from providers.retry import RetryPolicy
 from providers.errors import classify_error, ProviderError, ErrorCategory
+from services import activity
 from utils.json_parser import parse_json_response
 
 
@@ -99,9 +100,20 @@ Current Project Context:
     async def _call():
         return await provider.generate(request)
 
+    # Agent-internal feed events (Genie-style): the model call itself is a
+    # visible tool row with a live timer; its outcome carries duration and
+    # the model that ran. No-ops outside a pipeline (no emitter set).
+    activity.thought(f"Planning file changes with {provider.name}/{selected_model}...")
+    call_label = f"Thinking · {provider.name}/{selected_model}"
+    activity.tool_begin(call_label)
     t0 = time.time()
-    response = await retry.execute_with_retry(_call)
+    try:
+        response = await retry.execute_with_retry(_call)
+    except Exception as e:
+        activity.tool_end(call_label, "failed", str(e)[:120])
+        raise
     latency_ms = (time.time() - t0) * 1000
+    activity.tool_end(call_label, "done", f"{latency_ms:.0f}ms · {provider.name}/{selected_model}")
 
     if project_id and response.usage:
         try:
@@ -128,6 +140,8 @@ Current Project Context:
             ErrorCategory.MALFORMED_RESPONSE,
             retryable=False,
         )
+
+    activity.thought(f"Parsed {len(files)} file(s) from the model response.")
 
     # Validate file paths are relative (not absolute)
     for f in files:

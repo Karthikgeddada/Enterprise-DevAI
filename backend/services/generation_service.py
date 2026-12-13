@@ -219,6 +219,12 @@ async def _run_pipeline(run_id: str, prompt: str, base_files: Optional[List[Dict
             {"ts": round(time.time(), 3), "type": "thought", "text": str(msg)})
         _persist(run_id)  # every log line is a state checkpoint
 
+    # Let code INSIDE the agents (coder retry loop, model calls) emit feed
+    # events too. ContextVar is set in this task's context, so it dies with
+    # the task — no cross-run leakage, no reset needed.
+    from services import activity
+    activity.set_emitter(lambda entry: _add_activity(run_id, entry))
+
     engine = os.getenv("PIPELINE_ENGINE", "custom").strip().lower()
     if engine == "langgraph":
         try:
@@ -320,6 +326,21 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: Optional[Li
             code_files = fixed
         _tool_end(run_id, "Applying self-heal fixes", "done",
                   f"{len(fixed)} file(s) patched" if fixed else "No fixes needed")
+
+        # Genie-style verification: static checks on the patched code,
+        # shown in the feed like any other tool row. Advisory only — a
+        # crash here must never fail the run.
+        _tool_begin(run_id, "Checking code")
+        try:
+            from services.validation_service import ValidationService
+            vres = ValidationService().run_static_validation(run_id, code_files)
+            if vres.passed:
+                _tool_end(run_id, "Checking code", "done", "All static checks passed")
+            else:
+                _tool_end(run_id, "Checking code", "failed",
+                          f"{len(vres.errors)} error(s), {len(vres.warnings)} warning(s)")
+        except Exception as ve:  # noqa: BLE001
+            _tool_end(run_id, "Checking code", "done", f"Checks skipped ({str(ve)[:80]})")
 
         run["status"] = "testing"
         log("Generating tests...")
