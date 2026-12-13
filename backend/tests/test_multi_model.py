@@ -237,6 +237,131 @@ def _run_openrouter_tier(monkeypatch, tier, captured):
     return asyncio.run(_inner())
 
 
+
+
+# ------------------------------------- coder agent provider parity (fix)
+# The coder used to bypass the per-run provider ContextVar and use the
+# registry default directly, so one run could mix providers/models across
+# stages. These tests pin the parity contract.
+from agents.coder_agent import coder_agent
+from config.llm_config import set_run_model_tier
+from providers.base import GenerationResponse, ModelInfo
+
+_VALID_CODER_JSON = (
+    '{"files": [{"path": "app.py", "content": "print(1)", "action": "create"}]}'
+)
+
+
+class _RecordingProvider:
+    """Registry stand-in that records the model each coder request uses."""
+
+    def __init__(self, name):
+        self.name = name
+        self.display_name = name
+        self.requests = []
+
+    def is_available(self):
+        return True
+
+    def get_models(self):
+        return [
+            ModelInfo(id="free/x", name="Free", provider=self.name,
+                      supports_structured=False, max_output_tokens=8192),
+            ModelInfo(id="premium/x", name="Premium", provider=self.name,
+                      supports_structured=False, max_output_tokens=16384),
+        ]
+
+    async def generate(self, request):
+        self.requests.append(request)
+        return GenerationResponse(
+            content=_VALID_CODER_JSON, model=request.model,
+            provider=self.name, usage=None, finish_reason="stop",
+        )
+
+
+class _StubRegistry:
+    def __init__(self, provider):
+        self._provider = provider
+
+    def get_provider(self, name):
+        return self._provider if name == self._provider.name else None
+
+    def get_default_provider(self):
+        return self._provider
+
+    def get_default_model(self, provider_name=None):
+        return self._provider.get_models()[0].id
+
+
+def _run_coder_with_override(monkeypatch, provider_name, tier=""):
+    provider = _RecordingProvider(provider_name)
+    monkeypatch.setattr("agents.coder_agent.get_registry",
+                        lambda: _StubRegistry(provider))
+
+    async def scenario():
+        set_run_provider(provider_name)
+        set_run_model_tier(tier)
+        try:
+            files = await coder_agent("build a demo", "all files", "the full app", "")
+        finally:
+            set_run_model_tier("")
+            set_run_provider("")
+        return files
+
+    files = asyncio.run(scenario())
+    return provider, files
+
+
+def test_coder_honors_run_provider_override(monkeypatch):
+    """A run started with provider='gemini' must route the CODER through
+    gemini too — previously the coder used the registry default instead."""
+    monkeypatch.setattr(llm_config, "LLM_PROVIDER", "openrouter")
+    provider, files = _run_coder_with_override(monkeypatch, "gemini")
+    assert provider.name == "gemini"
+    assert provider.requests[0].model == llm_config.GEMINI_MODEL
+    assert files[0]["path"] == "app.py"
+
+
+def test_coder_openrouter_premium_tier_selects_premium_model(monkeypatch):
+    monkeypatch.setattr(llm_config, "LLM_PROVIDER", "openrouter")
+    provider, _ = _run_coder_with_override(monkeypatch, "openrouter", tier="premium")
+    assert provider.requests[0].model == llm_config.OPENROUTER_PREMIUM_MODEL
+
+
+def test_coder_openrouter_default_tier_selects_default_model(monkeypatch):
+    monkeypatch.setattr(llm_config, "LLM_PROVIDER", "openrouter")
+    provider, _ = _run_coder_with_override(monkeypatch, "openrouter", tier="")
+    assert provider.requests[0].model == llm_config.OPENROUTER_MODEL
+
+
+def test_explicit_provider_argument_wins_over_run_override(monkeypatch):
+    """An explicit provider_name passed to the coder beats the ContextVar."""
+    monkeypatch.setattr(llm_config, "LLM_PROVIDER", "openrouter")
+    gemini = _RecordingProvider("gemini")
+    monkeypatch.setattr("agents.coder_agent.get_registry",
+                        lambda: _StubRegistry(gemini))
+
+    async def scenario():
+        set_run_provider("openrouter")
+        try:
+            return await coder_agent("build", "t", "d", "", provider_name="gemini")
+        finally:
+            set_run_provider("")
+
+    asyncio.run(scenario())
+    assert gemini.requests[0].model == llm_config.GEMINI_MODEL
+
+
+def test_resolve_run_model_mapping():
+    from config.llm_config import resolve_run_model
+    set_run_provider("")
+    set_run_model_tier("")
+    assert resolve_run_model("deepseek") == llm_config.DEEPSEEK_MODEL
+    assert resolve_run_model("gemini") == llm_config.GEMINI_MODEL
+    assert resolve_run_model("groq") == llm_config.DEFAULT_MODEL
+    assert resolve_run_model("qwen") is None  # registry default falls back
+
+
 def test_openrouter_default_tier_uses_default_model(monkeypatch):
     captured = {}
     out = _run_openrouter_tier(monkeypatch, "", captured)

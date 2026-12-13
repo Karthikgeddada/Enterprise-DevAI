@@ -2,6 +2,7 @@ import json
 import time
 from typing import List, Dict, Any, Optional
 
+from config.llm_config import resolve_run_model, resolve_run_provider
 from providers.base import GenerationRequest
 from providers.registry import get_registry
 from providers.retry import RetryPolicy
@@ -24,11 +25,28 @@ async def coder_agent(
     Returns a list of file dicts: [{"path": "...", "content": "...", "action": "create"|"modify"}]
     """
     registry = get_registry()
-    provider = registry.get_provider(provider_name) if provider_name else registry.get_default_provider()
+    # Feature 8 parity: the coder must honor the SAME per-run provider and
+    # model-tier selection as every other agent (the generate_response path).
+    # The coder writes the bulk of the project, so ignoring the UI selection
+    # here was the most visible routing bug — e.g. an OpenRouter premium run
+    # silently built its code on the registry's first model instead.
+    if provider_name:
+        provider = registry.get_provider(provider_name)
+    else:
+        run_provider = resolve_run_provider()
+        provider = registry.get_provider(run_provider) if run_provider else None
+        if provider is None:
+            # Configured default provider not registered (or nothing set):
+            # fall back to the first available registered provider.
+            provider = registry.get_default_provider()
     if not provider:
         raise ProviderError("No provider available", ErrorCategory.AUTH_ERROR, retryable=False)
 
-    selected_model = model or registry.get_default_model(provider.name)
+    selected_model = (
+        model
+        or resolve_run_model(provider.name)
+        or registry.get_default_model(provider.name)
+    )
 
     system_prompt = """You are a Code Generator Agent for an incremental AI coding workspace.
 Generate ONLY the files needed for this specific task. Do NOT regenerate unchanged files.

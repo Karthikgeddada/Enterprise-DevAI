@@ -36,6 +36,14 @@ class ProviderRegistry:
         except Exception:
             pass
 
+        # Groq (hosted llama inference; OpenAI-compatible)
+        try:
+            from providers.groq_provider import GroqProvider
+            groq = GroqProvider()
+            self._providers["groq"] = groq
+        except Exception:
+            pass
+
         # DeepSeek
         try:
             from providers.deepseek_provider import DeepSeekProvider
@@ -61,7 +69,7 @@ class ProviderRegistry:
             pass
 
         # Set fallback chain: prefer OpenRouter, then other hosted providers, then local
-        self._fallback_chain = [p for p in ["openrouter", "gemini", "deepseek", "qwen", "ollama"] if p in self._providers]
+        self._fallback_chain = [p for p in ["openrouter", "gemini", "groq", "deepseek", "qwen", "ollama"] if p in self._providers]
 
     def get_provider(self, name: str) -> Optional[BaseProvider]:
         return self._providers.get(name)

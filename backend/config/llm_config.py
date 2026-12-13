@@ -41,6 +41,36 @@ def get_run_model_tier() -> str:
     return _run_model_tier.get()
 
 
+def resolve_run_provider() -> str:
+    """Provider this run should use: per-run override, else the deployment
+    default. Single source of truth for BOTH agent paths — generate_response
+    and the registry-based coder — so one run never mixes providers across
+    pipeline stages."""
+    return get_run_provider() or LLM_PROVIDER
+
+
+def resolve_run_model(provider_name: str = ""):
+    """Model this run should use for the given provider: the per-run tier
+    (premium/free/default) for OpenRouter, the env-configured model otherwise.
+    Returns None for providers with no llm_config entry (qwen, custom) — the
+    caller then falls back to the provider's registry default model."""
+    provider = provider_name or resolve_run_provider()
+    if provider == "openrouter":
+        tier = get_run_model_tier()
+        if tier == "premium":
+            return OPENROUTER_PREMIUM_MODEL
+        if tier == "free":
+            return OPENROUTER_FREE_MODEL
+        return OPENROUTER_MODEL
+    if provider == "gemini":
+        return GEMINI_MODEL
+    if provider == "deepseek":
+        return DEEPSEEK_MODEL
+    if provider in ("groq", "ollama"):
+        return DEFAULT_MODEL
+    return None
+
+
 def provider_choices() -> list:
     """Provider options a client may choose per run: 'auto' plus every
     provider with credentials configured on this deployment."""

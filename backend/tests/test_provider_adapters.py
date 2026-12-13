@@ -257,3 +257,42 @@ class TestUsageServiceIntegration:
         assert summary['total_tokens'] == sum(30 * i for i in range(5))
         assert 'gemini' in summary['by_provider']
         assert summary['by_provider']['gemini']['requests'] == 5
+
+
+class TestGroqRegistryIntegration:
+    """Groq is selectable per run (provider_choices) and must therefore be
+    registered in the ProviderRegistry so the coder honors it too."""
+
+    def test_registry_includes_groq_provider(self):
+        from providers.registry import get_registry
+        groq = get_registry().get_provider("groq")
+        assert groq is not None
+        assert groq.name == "groq"
+
+    def test_registry_fallback_chain_contains_groq(self):
+        from providers.registry import get_registry
+        assert "groq" in get_registry().get_fallback_chain()
+
+    def test_groq_uses_first_key_from_rotation_list(self, monkeypatch):
+        from providers.groq_provider import GroqProvider
+        monkeypatch.setenv("GROQ_API_KEYS", "k1,k2")
+        monkeypatch.delenv("GROQ_API_KEY", raising=False)
+        p = GroqProvider()
+        assert p._api_key == "k1"
+        assert p.is_available()
+
+    def test_groq_without_key_not_available(self, monkeypatch):
+        from providers.groq_provider import GroqProvider
+        monkeypatch.delenv("GROQ_API_KEYS", raising=False)
+        monkeypatch.delenv("GROQ_API_KEY", raising=False)
+        p = GroqProvider(api_key=None)
+        assert not p.is_available()
+
+    def test_groq_default_model_matches_config(self):
+        from providers.groq_provider import GroqProvider
+        from config import llm_config
+        p = GroqProvider()
+        # llm_config routes 'groq' runs to DEFAULT_MODEL; the adapter must
+        # use the same model as its registry default.
+        if llm_config.DEFAULT_MODEL.startswith("llama-3.3"):
+            assert p._default_model == llm_config.DEFAULT_MODEL
