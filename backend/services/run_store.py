@@ -66,7 +66,8 @@ def _pg_ensure_table(conn) -> None:
                    updated_at   DOUBLE PRECISION NOT NULL,
                    started_at   DOUBLE PRECISION,
                    completed_at DOUBLE PRECISION,
-                   activity     TEXT
+                   activity     TEXT,
+                   user_id      TEXT
                )"""
         )
         # Migration for tables created before the activity column:
@@ -74,7 +75,7 @@ def _pg_ensure_table(conn) -> None:
             cur.execute("ALTER TABLE runs ADD COLUMN activity TEXT")
         except Exception:  # column already exists
             pass
-        for col in ("failure_cause", "failure_message"):
+        for col in ("failure_cause", "failure_message", "user_id"):
             try:
                 cur.execute(f"ALTER TABLE runs ADD COLUMN {col} TEXT")
             except Exception:  # column already exists
@@ -101,7 +102,7 @@ def _connect() -> sqlite3.Connection:
     # lack them; "duplicate column name" is ignored.
     for col, typ in (("started_at", "REAL"), ("completed_at", "REAL"),
                      ("activity", "TEXT"), ("failure_cause", "TEXT"),
-                     ("failure_message", "TEXT")):
+                     ("failure_message", "TEXT"), ("user_id", "TEXT")):
         try:
             conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
         except sqlite3.OperationalError:
@@ -163,6 +164,7 @@ def save(
     activity: Optional[List[Dict[str, Any]]] = None,
     failure_cause: Optional[str] = None,
     failure_message: Optional[str] = None,
+    user_id: Optional[str] = None,
 ) -> None:
     """Upsert a run snapshot. Never raises."""
     if _broken:
@@ -177,8 +179,8 @@ def save(
                         cur.execute(
                             """INSERT INTO runs (run_id, status, logs, files, prompt, updated_at,
                                                   started_at, completed_at, activity,
-                                                  failure_cause, failure_message)
-                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                                  failure_cause, failure_message, user_id)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                                ON CONFLICT (run_id) DO UPDATE SET
                                    status = EXCLUDED.status,
                                    logs = EXCLUDED.logs,
@@ -189,7 +191,8 @@ def save(
                                    completed_at = EXCLUDED.completed_at,
                                    activity = COALESCE(EXCLUDED.activity, runs.activity),
                                    failure_cause = COALESCE(EXCLUDED.failure_cause, runs.failure_cause),
-                                   failure_message = COALESCE(EXCLUDED.failure_message, runs.failure_message)""",
+                                   failure_message = COALESCE(EXCLUDED.failure_message, runs.failure_message),
+                                   user_id = COALESCE(EXCLUDED.user_id, runs.user_id)""",
                             (
                                 run_id,
                                 status,
@@ -202,6 +205,7 @@ def save(
                                 json.dumps(activity) if activity is not None else None,
                                 failure_cause,
                                 failure_message,
+                                user_id,
                             ),
                         )
                     conn.commit()
@@ -214,8 +218,8 @@ def save(
                 conn.execute(
                     """INSERT INTO runs (run_id, status, logs, files, prompt, updated_at,
                                           started_at, completed_at, activity,
-                                          failure_cause, failure_message)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          failure_cause, failure_message, user_id)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(run_id) DO UPDATE SET
                            status = excluded.status,
                            logs = excluded.logs,
@@ -226,7 +230,8 @@ def save(
                            completed_at = excluded.completed_at,
                            activity = COALESCE(excluded.activity, runs.activity),
                            failure_cause = COALESCE(excluded.failure_cause, runs.failure_cause),
-                           failure_message = COALESCE(excluded.failure_message, runs.failure_message)""",
+                           failure_message = COALESCE(excluded.failure_message, runs.failure_message),
+                           user_id = COALESCE(excluded.user_id, runs.user_id)""",
                     (
                         run_id,
                         status,
@@ -239,6 +244,7 @@ def save(
                         json.dumps(activity) if activity is not None else None,
                         failure_cause,
                         failure_message,
+                        user_id,
                     ),
                 )
                 conn.commit()
@@ -261,7 +267,7 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
                     with conn.cursor() as cur:
                         cur.execute(
                             """SELECT status, logs, files, prompt, started_at, completed_at, activity,
-                                      failure_cause, failure_message
+                                      failure_cause, failure_message, user_id
                                FROM runs WHERE run_id = %s""",
                             (run_id,),
                         )
@@ -273,7 +279,7 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
                 try:
                     row = conn.execute(
                         """SELECT status, logs, files, prompt, started_at, completed_at, activity,
-                                  failure_cause, failure_message
+                                  failure_cause, failure_message, user_id
                            FROM runs WHERE run_id = ?""",
                         (run_id,),
                     ).fetchone()
@@ -295,15 +301,26 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
             "activity": activity,
             "failure_cause": row[7],
             "failure_message": row[8],
+            "user_id": row[9],
         }
     except Exception as e:  # noqa: BLE001
         _fail(e)
         return None
 
 
-def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
+def _owner_filter(user_id: Optional[str]) -> tuple:
+    """WHERE fragment + params for run-visibility: a signed-in user sees
+    their own runs plus legacy ownerless rows (user_id NULL); anonymous
+    callers (auth not configured) see everything, as before."""
+    if user_id is None:
+        return ("", [])
+    return (" WHERE (user_id = ? OR user_id IS NULL)", [user_id])
+
+
+def list_runs(limit: int = 50, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Newest-first run summaries for the history dashboard. Never raises.
 
+    Scoped to `user_id` when given (own + legacy ownerless runs).
     Files are counted in SQL (json_array_length) so the big JSON blobs are
     never parsed for the listing. Returns [] when persistence is disabled.
     """
@@ -312,6 +329,8 @@ def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
     try:
         with _lock:
             if _backend() == "postgres":
+                where, params = _owner_filter(user_id)
+                pg_where = where.replace("?", "%s")
                 conn = _pg_connect()
                 try:
                     _pg_ensure_table(conn)
@@ -319,20 +338,21 @@ def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
                         cur.execute(
                             """SELECT run_id, status, prompt, updated_at,
                                       json_array_length(files::json)
-                               FROM runs ORDER BY updated_at DESC LIMIT %s""",
-                            (limit,),
+                               FROM runs""" + pg_where + " ORDER BY updated_at DESC LIMIT %s",
+                            (*params, limit),
                         )
                         rows = cur.fetchall()
                 finally:
                     conn.close()
             else:
+                where, params = _owner_filter(user_id)
                 conn = _connect()
                 try:
                     rows = conn.execute(
                         """SELECT run_id, status, prompt, updated_at,
                                   json_array_length(files)
-                           FROM runs ORDER BY updated_at DESC LIMIT ?""",
-                        (limit,),
+                           FROM runs""" + where + " ORDER BY updated_at DESC LIMIT ?",
+                        (*params, limit),
                     ).fetchall()
                 finally:
                     conn.close()
@@ -351,32 +371,36 @@ def list_runs(limit: int = 50) -> List[Dict[str, Any]]:
         return []
 
 
-def fetch_stats_rows(limit: int = 500) -> List[Dict[str, Any]]:
-    """Decoded run rows for observability, backend-correct SQL. Never raises."""
+def fetch_stats_rows(limit: int = 500, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Decoded run rows for observability, backend-correct SQL. Never raises.
+    Scoped to a user's runs (+ legacy ownerless) when user_id is given."""
     if _broken:
         return []
     try:
         with _lock:
             if _backend() == "postgres":
+                where, params = _owner_filter(user_id)
+                pg_where = where.replace("?", "%s")
                 conn = _pg_connect()
                 try:
                     _pg_ensure_table(conn)
                     with conn.cursor() as cur:
                         cur.execute(
                             """SELECT status, logs, files, started_at, completed_at
-                               FROM runs ORDER BY updated_at DESC LIMIT %s""",
-                            (limit,),
+                               FROM runs""" + pg_where + " ORDER BY updated_at DESC LIMIT %s",
+                            (*params, limit),
                         )
                         rows = cur.fetchall()
                 finally:
                     conn.close()
             else:
+                where, params = _owner_filter(user_id)
                 conn = _connect()
                 try:
                     rows = conn.execute(
                         """SELECT status, logs, files, started_at, completed_at
-                           FROM runs ORDER BY updated_at DESC LIMIT ?""",
-                        (limit,),
+                           FROM runs""" + where + " ORDER BY updated_at DESC LIMIT ?",
+                        (*params, limit),
                     ).fetchall()
                 finally:
                     conn.close()
