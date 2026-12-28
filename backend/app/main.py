@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,7 +7,23 @@ from fastapi.staticfiles import StaticFiles
 
 from routes.api import router
 
-app = FastAPI(title="DevTeam AI", description="Autonomous AI Software Engineer Platform")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Startup housekeeping: prune runs older than RUN_RETENTION_DAYS
+    (default 30; 0 disables). Cheap, single DELETE pass, never fatal."""
+    try:
+        from services import run_store
+        days = int(os.getenv("RUN_RETENTION_DAYS", "30") or 0)
+        deleted = run_store.prune_expired(days)
+        if deleted:
+            print(f"[startup] pruned {deleted} run(s) older than {days} day(s)", flush=True)
+    except Exception as e:  # housekeeping must never block boot
+        print(f"[startup] run retention pruning skipped: {e}", flush=True)
+    yield
+
+
+app = FastAPI(title="DevTeam AI", description="Autonomous AI Software Engineer Platform", lifespan=_lifespan)
 
 # CORS: the Vercel frontend calls this API cross-origin. Cross-origin
 # access is ALLOWLIST-ONLY: set ALLOWED_ORIGIN to your frontend URL(s),

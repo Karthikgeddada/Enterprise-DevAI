@@ -1,8 +1,16 @@
 from typing import Any
 
-from execution.base import ValidationResult
+from execution.base import BaseExecutor, ValidationResult
 from execution.isolated_executor import IsolatedExecutor
 from execution.static_validator import StaticValidator
+
+
+def _select_executor() -> BaseExecutor:
+    """Docker sandbox when enabled (SANDBOX_EXECUTOR=docker); the
+    always-unavailable stub otherwise — execution never happens in-process."""
+    from execution.docker_executor import DockerExecutor
+    docker = DockerExecutor()
+    return docker if docker.is_available else IsolatedExecutor()
 
 
 class ValidationService:
@@ -10,7 +18,7 @@ class ValidationService:
 
     def __init__(self):
         self.static_validator = StaticValidator()
-        self.isolated_executor = IsolatedExecutor()
+        self.isolated_executor = _select_executor()
 
     def run_static_validation(self, project_id: str, files: list[dict[str, str]]) -> ValidationResult:
         """Run Level A static validation."""

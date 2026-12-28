@@ -49,7 +49,7 @@ def _mock_agents(monkeypatch, review_text="Issue: variable naming is inconsisten
             return coder_fn(calls["coder"])
         return [dict(f) for f in CODE]
 
-    async def reviewer_agent(files):
+    async def reviewer_agent(files, changes=None):
         return review_text
 
     async def debugger_agent(files, review):

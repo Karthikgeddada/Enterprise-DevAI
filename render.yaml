@@ -26,6 +26,9 @@ services:
       # Primary provider: one OpenRouter key, many models, per-key spend limits
       - key: OPENROUTER_API_KEY
         sync: false
+      # Run retention: prune runs older than N days at startup (30 default)
+      # - key: RUN_RETENTION_DAYS
+      #   value: "30"
       # Optional fallback provider (choose per run in the UI when its key is set)
       # - key: GEMINI_API_KEY
       #   sync: false

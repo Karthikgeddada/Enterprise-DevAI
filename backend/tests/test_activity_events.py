@@ -181,7 +181,7 @@ class TestPipelineEmitsActivity:
                 {"path": "app.py", "content": "print('hi!')", "action": "modify"},
             ]
 
-        async def fake_reviewer(files):
+        async def fake_reviewer(files, changes=None):
             return "ok"
 
         async def fake_debugger(files, review):

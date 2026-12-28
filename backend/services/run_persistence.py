@@ -101,6 +101,8 @@ def _write_snapshot(run_id: str, run: dict[str, Any]) -> None:
         failure_cause=run.get("failure_cause"),
         failure_message=run.get("failure_message"),
         user_id=run.get("user_id"),
+        base_run_id=run.get("base_run_id"),
+        verification=run.get("verification"),
     )
 
 

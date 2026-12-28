@@ -74,7 +74,8 @@ def _pg_ensure_table(conn) -> None:
         # Migration for tables created before the activity column:
         with contextlib.suppress(Exception):  # column already exists
             cur.execute("ALTER TABLE runs ADD COLUMN activity TEXT")
-        for col in ("failure_cause", "failure_message", "user_id"):
+        for col in ("failure_cause", "failure_message", "user_id",
+                    "base_run_id", "verification"):
             with contextlib.suppress(Exception):  # column already exists
                 cur.execute(f"ALTER TABLE runs ADD COLUMN {col} TEXT")
     conn.commit()
@@ -99,10 +100,59 @@ def _connect() -> sqlite3.Connection:
     # lack them; "duplicate column name" is ignored.
     for col, typ in (("started_at", "REAL"), ("completed_at", "REAL"),
                      ("activity", "TEXT"), ("failure_cause", "TEXT"),
-                     ("failure_message", "TEXT"), ("user_id", "TEXT")):
+                     ("failure_message", "TEXT"), ("user_id", "TEXT"),
+                     ("base_run_id", "TEXT"), ("verification", "TEXT")):
         with contextlib.suppress(sqlite3.OperationalError):  # column already exists
             conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
     return conn
+
+
+def _json_or_none(raw: Any) -> dict[str, Any] | None:
+    """Decode a JSON column value; None/invalid -> None (never raises)."""
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def prune_expired(retention_days: int) -> int:
+    """Delete runs whose last update is older than retention_days.
+
+    Returns how many rows were deleted. Called once at app startup
+    (RUN_RETENTION_DAYS, default 30). retention_days <= 0 disables pruning
+    (returns 0). Never raises; a DB error disables persistence like any
+    other store failure.
+    """
+    if retention_days is None or retention_days <= 0 or _broken:
+        return 0
+    cutoff = time.time() - retention_days * 86400
+    try:
+        with _lock:
+            if _backend() == "postgres":
+                conn = _pg_connect()
+                try:
+                    _pg_ensure_table(conn)
+                    with conn.cursor() as cur:
+                        cur.execute("DELETE FROM runs WHERE updated_at < %s", (cutoff,))
+                        deleted = cur.rowcount or 0
+                    conn.commit()
+                finally:
+                    conn.close()
+            else:
+                conn = _connect()
+                try:
+                    cur = conn.execute("DELETE FROM runs WHERE updated_at < ?", (cutoff,))
+                    deleted = cur.rowcount or 0
+                    conn.commit()
+                finally:
+                    conn.close()
+        return deleted
+    except Exception as e:
+        _fail(e)
+        return 0
 
 
 def _fail(e: Exception) -> None:
@@ -160,6 +210,8 @@ def save(
     failure_cause: str | None = None,
     failure_message: str | None = None,
     user_id: str | None = None,
+    base_run_id: str | None = None,
+    verification: dict[str, Any] | None = None,
 ) -> None:
     """Upsert a run snapshot. Never raises."""
     if _broken:
@@ -174,8 +226,9 @@ def save(
                         cur.execute(
                             """INSERT INTO runs (run_id, status, logs, files, prompt, updated_at,
                                                   started_at, completed_at, activity,
-                                                  failure_cause, failure_message, user_id)
-                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                                  failure_cause, failure_message, user_id,
+                                                  base_run_id, verification)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                                ON CONFLICT (run_id) DO UPDATE SET
                                    status = EXCLUDED.status,
                                    logs = EXCLUDED.logs,
@@ -187,7 +240,9 @@ def save(
                                    activity = COALESCE(EXCLUDED.activity, runs.activity),
                                    failure_cause = COALESCE(EXCLUDED.failure_cause, runs.failure_cause),
                                    failure_message = COALESCE(EXCLUDED.failure_message, runs.failure_message),
-                                   user_id = COALESCE(EXCLUDED.user_id, runs.user_id)""",
+                                   user_id = COALESCE(EXCLUDED.user_id, runs.user_id),
+                                   base_run_id = EXCLUDED.base_run_id,
+                                   verification = COALESCE(EXCLUDED.verification, runs.verification)""",
                             (
                                 run_id,
                                 status,
@@ -201,6 +256,8 @@ def save(
                                 failure_cause,
                                 failure_message,
                                 user_id,
+                                base_run_id,
+                                json.dumps(verification) if verification is not None else None,
                             ),
                         )
                     conn.commit()
@@ -213,8 +270,9 @@ def save(
                 conn.execute(
                     """INSERT INTO runs (run_id, status, logs, files, prompt, updated_at,
                                           started_at, completed_at, activity,
-                                          failure_cause, failure_message, user_id)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          failure_cause, failure_message, user_id,
+                                          base_run_id, verification)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(run_id) DO UPDATE SET
                            status = excluded.status,
                            logs = excluded.logs,
@@ -226,7 +284,9 @@ def save(
                            activity = COALESCE(excluded.activity, runs.activity),
                            failure_cause = COALESCE(excluded.failure_cause, runs.failure_cause),
                            failure_message = COALESCE(excluded.failure_message, runs.failure_message),
-                           user_id = COALESCE(excluded.user_id, runs.user_id)""",
+                           user_id = COALESCE(excluded.user_id, runs.user_id),
+                           base_run_id = excluded.base_run_id,
+                           verification = COALESCE(excluded.verification, runs.verification)""",
                     (
                         run_id,
                         status,
@@ -240,6 +300,8 @@ def save(
                         failure_cause,
                         failure_message,
                         user_id,
+                        base_run_id,
+                        json.dumps(verification) if verification is not None else None,
                     ),
                 )
                 conn.commit()
@@ -262,7 +324,8 @@ def load(run_id: str) -> dict[str, Any] | None:
                     with conn.cursor() as cur:
                         cur.execute(
                             """SELECT status, logs, files, prompt, started_at, completed_at, activity,
-                                      failure_cause, failure_message, user_id
+                                      failure_cause, failure_message, user_id,
+                                      base_run_id, verification
                                FROM runs WHERE run_id = %s""",
                             (run_id,),
                         )
@@ -274,7 +337,8 @@ def load(run_id: str) -> dict[str, Any] | None:
                 try:
                     row = conn.execute(
                         """SELECT status, logs, files, prompt, started_at, completed_at, activity,
-                                  failure_cause, failure_message, user_id
+                                  failure_cause, failure_message, user_id,
+                                  base_run_id, verification
                            FROM runs WHERE run_id = ?""",
                         (run_id,),
                     ).fetchone()
@@ -297,6 +361,8 @@ def load(run_id: str) -> dict[str, Any] | None:
             "failure_cause": row[7],
             "failure_message": row[8],
             "user_id": row[9],
+            "base_run_id": row[10],
+            "verification": _json_or_none(row[11]),
         }
     except Exception as e:
         _fail(e)

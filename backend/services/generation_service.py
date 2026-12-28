@@ -23,7 +23,7 @@ from agents.requirement_agent import requirement_agent
 from agents.reviewer_agent import reviewer_agent
 from agents.tester_agent import tester_agent
 from services import run_persistence, run_store
-from services.failure_cause import classify_exception
+from services.failure_cause import CAUSE_INTERRUPTED, USER_MESSAGES, classify_exception
 
 # A build costs ~6-7 model requests (requirements, architecture, code,
 # review, optional debug, tests, docs). Anything shorter than this cannot
@@ -55,8 +55,10 @@ def _load(run_id: str) -> dict[str, Any] | None:
     """Fetch a run from memory, or rehydrate it from SQLite after a restart.
 
     A run found on disk in a non-terminal state belonged to a pipeline that
-    died with the old process, so it is marked failed - a client should
-    never poll a phantom "generating_code" forever.
+    died with the old process, so it is marked failed (cause: interrupted)
+    and persisted - a client should never poll a phantom "generating_code"
+    forever. The files generated so far are kept, so "continue development"
+    on the interrupted run is the resume path.
     """
     run = _runs.get(run_id)
     if run is not None:
@@ -66,9 +68,14 @@ def _load(run_id: str) -> dict[str, Any] | None:
         return None
     status = data["status"]
     logs = list(data["logs"])
+    interrupted = False
     if status not in _TERMINAL:
         status = "failed"
-        logs.append("Server restarted mid-run; this run can no longer finish. Please generate again.")
+        interrupted = True
+        logs.append(
+            "Server restarted mid-run; this run stopped where it was. The "
+            "files generated so far are kept - continue development to resume."
+        )
     # Prompt travels with the run so the history dashboard can show it and
     # continue-mode keeps working after a restart rehydrates from SQLite.
     # Timing columns feed the scorecard (duration).
@@ -80,11 +87,17 @@ def _load(run_id: str) -> dict[str, Any] | None:
         "started_at": data.get("started_at"),
         "completed_at": data.get("completed_at"),
         "activity": list(data.get("activity", [])),
-        "failure_cause": data.get("failure_cause"),
-        "failure_message": data.get("failure_message"),
+        "failure_cause": CAUSE_INTERRUPTED if interrupted else data.get("failure_cause"),
+        "failure_message": USER_MESSAGES[CAUSE_INTERRUPTED] if interrupted else data.get("failure_message"),
         "user_id": data.get("user_id"),
+        "base_run_id": data.get("base_run_id"),
+        "verification": data.get("verification"),
     }
     _runs[run_id] = run
+    if interrupted:
+        # Persist the terminal state once so history/restarts never see the
+        # phantom non-terminal status again (idempotent on re-load).
+        _persist(run_id)
     return run
 
 
@@ -210,6 +223,62 @@ def _file_events(run_id: str, raw_files: Any) -> int:
     return n
 
 
+def _review_changes(base_files: list[dict[str, str]] | None,
+                     code_files: list[dict[str, str]]) -> list[dict[str, str]] | None:
+    """Diff summary for the reviewer on continue-runs (None on fresh runs).
+
+    Focuses the review on what changed this iteration instead of
+    re-reviewing — and re-paying for — the whole project.
+    """
+    if not base_files:
+        return None
+    from services.diff_service import project_diff
+    diffs = project_diff(base_files, code_files)
+    if not diffs:
+        return None
+    return [{"path": d["path"], "change": d["change"], "diff": d["diff"]} for d in diffs[:20]]
+
+
+async def _maybe_verify(run_id: str, run: dict[str, Any]) -> None:
+    """Post-build sandbox verification — advisory, never flips the run status.
+
+    When SANDBOX_EXECUTOR=docker (and a Docker socket exists), runs the
+    verify command over the generated files in a one-shot locked-down
+    container. Default command: byte-compile every .py (offline, works in a
+    stock slim image). Set SANDBOX_VERIFY_COMMAND/SANDBOX_IMAGE to run a
+    real test suite (the container has no network to install pytest).
+    Unavailable -> records {'available': False} so the UI can say
+    verification is off, not silently imply tests passed.
+    """
+    try:
+        from execution.docker_executor import DockerExecutor, run_in_sandbox
+        if not DockerExecutor().is_available:
+            run["verification"] = {"available": False}
+            return
+        run["logs"].append("Running sandbox verification...")
+        run.setdefault("activity", []).append(
+            {"ts": round(time.time(), 3), "type": "thought", "text": "Running sandbox verification..."})
+        _tool_begin(run_id, "Sandbox verification")
+        command = os.getenv("SANDBOX_VERIFY_COMMAND", "python -m compileall -q .").strip() \
+            or "python -m compileall -q ."
+        result = await asyncio.to_thread(run_in_sandbox, run.get("files", []), command, 120)
+        ok = bool(result.get("success"))
+        run["verification"] = {
+            "available": True,
+            "passed": ok,
+            "executor": result.get("executor"),
+            "exit_code": result.get("exit_code"),
+            "output": (result.get("stdout") or result.get("stderr") or "")[-4000:],
+        }
+        _tool_end(run_id, "Sandbox verification", "done" if ok else "failed",
+                  "all checks passed" if ok else f"exit {result.get('exit_code')}")
+        run["logs"].append(
+            f"Sandbox verification {'passed' if ok else 'failed'} (exit {result.get('exit_code')}).")
+    except Exception as e:  # advisory only - verification must never fail a run
+        run["verification"] = {"available": False, "error": str(e)[:200]}
+    _persist_async(run_id)
+
+
 async def _run_pipeline(run_id: str, prompt: str, base_files: list[dict[str, str]] | None = None) -> None:
     """Dispatch to the selected pipeline engine.
 
@@ -253,6 +322,7 @@ async def _run_pipeline(run_id: str, prompt: str, base_files: list[dict[str, str
                 run["status"] = "completed"
                 run["completed_at"] = time.time()  # scorecard duration
                 log("Done. Project packaged as ZIP.")
+                await _maybe_verify(run_id, run)
             except Exception as e:  # same failure contract as the custom engine
                 run["status"] = "failed"
                 cause = classify_exception(e)
@@ -331,7 +401,7 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: list[dict[s
         run["status"] = "reviewing"
         log("Reviewing code...")
         _tool_begin(run_id, "Reviewing code")
-        review = await reviewer_agent(code_files)
+        review = await reviewer_agent(code_files, changes=_review_changes(base_files, code_files))
         _tool_end(run_id, "Reviewing code", "done", "Review complete")
         log(f"Review: {str(review)[:200]}")
 
@@ -391,6 +461,7 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: list[dict[s
         run["status"] = "completed"
         run["completed_at"] = time.time()  # scorecard duration (custom engine)
         log("Done. Project packaged as ZIP.")
+        await _maybe_verify(run_id, run)
     except Exception as e:  # surface every failure to the UI, never crash the app
         run["status"] = "failed"
         # Classify so the UI can show a specific, actionable message instead
@@ -484,8 +555,12 @@ async def start_generation(prompt: str, base_run_id: str | None = None,
         base = _load(base_run_id)
         if not base:
             raise ValueError("Previous run not found. The server may have restarted.")
-        if base.get("status") != "completed":
-            raise ValueError("Previous run is not completed yet.")
+        base_status = base.get("status")
+        if base_status not in ("completed", "failed"):
+            raise ValueError("Previous run is still in progress; wait for it to finish.")
+        # A failed base is allowed deliberately: interrupted runs keep the
+        # files generated so far, and "continue development" on them IS the
+        # resume path (see _load).
         # Ownership: a signed-in user may only continue their own runs (or
         # legacy ownerless ones). Runs owned by someone else are invisible —
         # the same rule the read endpoints enforce.
@@ -536,6 +611,7 @@ async def start_generation(prompt: str, base_run_id: str | None = None,
         "prompt": prompt.strip(),
         "started_at": time.time(),  # scorecard duration
         "user_id": user_id,
+        "base_run_id": base_run_id,
     }
     _persist(run_id)
     # Keep a reference: asyncio only keeps weak refs to tasks, so an
@@ -568,6 +644,8 @@ def get_status(run_id: str) -> dict[str, Any] | None:
         "activity": list(run.get("activity", [])),
         "failure_cause": run.get("failure_cause"),
         "failure_message": run.get("failure_message"),
+        "base_run_id": run.get("base_run_id"),
+        "verification": run.get("verification"),
     }
 
 

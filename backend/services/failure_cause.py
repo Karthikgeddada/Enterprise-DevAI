@@ -14,6 +14,8 @@ Causes:
 - auth_error:       invalid/missing API key.
 - provider_outage:  5xx, overload, timeouts, connection errors.
 - engine_error:     a bug or unusable model output inside the pipeline itself.
+- interrupted:       the server restarted mid-run (set on rehydration, never
+                    classified from an exception).
 """
 import re
 from typing import Any
@@ -23,6 +25,9 @@ CAUSE_QUOTA = "quota_exhausted"
 CAUSE_AUTH = "auth_error"
 CAUSE_OUTAGE = "provider_outage"
 CAUSE_ENGINE = "engine_error"
+# Not an exception classification - set directly when a restart rehydrates a
+# run that died with the old process (see generation_service._load).
+CAUSE_INTERRUPTED = "interrupted"
 
 USER_MESSAGES = {
     CAUSE_RATE_LIMIT: (
@@ -47,6 +52,11 @@ USER_MESSAGES = {
     CAUSE_ENGINE: (
         "The pipeline hit an unexpected error while building (bad model "
         "output or an internal bug). See the log detail below."
+    ),
+    CAUSE_INTERRUPTED: (
+        "The server restarted while this build was running, so it stopped "
+        "mid-way. The files generated so far are kept — open this run and "
+        "continue development to pick up where it left off."
     ),
 }
 

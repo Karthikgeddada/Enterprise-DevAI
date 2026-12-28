@@ -127,8 +127,10 @@ def test_edits_override_base_files_by_path():
 
 
 def test_edits_base_run_must_be_completed():
+    # Non-terminal bases are rejected ("still in progress"); failed bases
+    # with files are allowed as the interrupted-run resume path.
     gs._runs["base1"] = {"status": "generating_code", "logs": [], "files": []}
-    with pytest.raises(ValueError, match="not completed"):
+    with pytest.raises(ValueError, match="still in progress"):
         asyncio.run(
             gs.start_generation(
                 "add a feature", base_run_id="base1",

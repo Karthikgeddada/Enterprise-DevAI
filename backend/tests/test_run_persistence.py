@@ -107,10 +107,17 @@ def test_continue_mode_across_restart(monkeypatch):
 
 
 def test_continue_still_rejects_incomplete_base():
-    run_store.save("old999", "generating_code", ["Run started."], [])
+    """A LIVE non-terminal base is rejected ("still in progress").
+
+    A non-terminal base on disk rehydrates as failed/interrupted (Phase 4)
+    and is deliberately continuable when it kept files - that resume path
+    is covered in test_run_lifecycle.py."""
     gs._runs.clear()
-    with pytest.raises(ValueError, match="not completed"):
-        asyncio.run(gs.start_generation("Continue the CLI todo app with a stats feature", base_run_id="old999"))
+    gs._runs["live999"] = {"status": "generating_code", "logs": ["Run started."],
+                           "files": [], "prompt": "in flight"}
+    with pytest.raises(ValueError, match="still in progress"):
+        asyncio.run(gs.start_generation("Continue the CLI todo app with a stats feature", base_run_id="live999"))
+    gs._runs.clear()
 
 
 def test_broken_db_never_breaks_the_app(monkeypatch):
