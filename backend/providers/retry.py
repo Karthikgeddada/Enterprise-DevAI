@@ -19,14 +19,23 @@ class RetryPolicy:
         base_delay: float = 1.0,
         max_delay: float = 30.0,
         jitter_factor: float = 0.25,
+        rate_limit_retries: Optional[int] = None,
     ):
         self.max_retries = max_retries
         self.base_delay = base_delay
         self.max_delay = max_delay
         self.jitter_factor = jitter_factor
+        # 429s on a shared free-tier quota rarely clear within a useful
+        # window; production call sites cap them at 1 retry (honoring
+        # Retry-After). None = follow max_retries (legacy/test behavior).
+        self.rate_limit_retries = rate_limit_retries
 
     def should_retry(self, error: ProviderError, attempt: int) -> bool:
         if attempt >= self.max_retries:
+            return False
+        if (error.category == ErrorCategory.RATE_LIMIT
+                and self.rate_limit_retries is not None
+                and attempt >= self.rate_limit_retries):
             return False
         return error.retryable
 

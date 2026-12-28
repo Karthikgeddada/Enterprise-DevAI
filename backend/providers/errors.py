@@ -6,7 +6,7 @@ from typing import Optional
 class ErrorCategory(Enum):
     """Normalized provider error categories."""
     RATE_LIMIT = "rate_limit"
-    QUOTA_EXHAUSTED = "quota_exhaustured"
+    QUOTA_EXHAUSTED = "quota_exhausted"
     AUTH_ERROR = "auth_error"
     INVALID_MODEL = "invalid_model"
     NETWORK_TIMEOUT = "network_timeout"
@@ -66,8 +66,12 @@ def classify_error(exc: Exception) -> ProviderError:
                     pass
         return ProviderError(str(exc), ErrorCategory.RATE_LIMIT, retryable=True, retry_after=retry_after, status_code=status_code)
 
-    # Quota exhausted (not transient)
-    if 'quota' in msg or 'billing' in msg or 'insufficient_quota' in msg or 'exhausted' in msg or 'daily' in msg:
+    # Quota exhausted (not transient). 402 = payment required — OpenRouter
+    # returns it when the daily free limit is spent or credits are needed.
+    # NEVER retried: retrying cannot help until the daily reset.
+    if (status_code == 402 or 'payment required' in msg or 'insufficient credits' in msg
+            or 'quota' in msg or 'billing' in msg or 'insufficient_quota' in msg
+            or 'exhausted' in msg or 'daily' in msg):
         return ProviderError(str(exc), ErrorCategory.QUOTA_EXHAUSTED, retryable=False, status_code=status_code)
 
     # Invalid model
