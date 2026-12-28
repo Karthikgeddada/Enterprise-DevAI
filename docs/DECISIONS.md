@@ -83,17 +83,80 @@ persistence was unverified — a broken `DATABASE_URL` was invisible.
 **Rejected.** Failing the health check when the DB is down — the app
 still serves cached content; monitoring wants the signal, not an outage.
 
-## D7 — Planned: Supabase Auth with JWT verification (Phase 1, pre-recorded)
+## D7 — Supabase Auth with JWT verification (2026-12-28, Phase 1 — IMPLEMENTED)
 
-**Decision (to implement in Phase 1).** Verify Supabase JWTs in FastAPI
-via `SUPABASE_JWKS_URL` (HS256 fallback to `SUPABASE_JWT_SECRET` for local
-CLI dev). Every run gets a `user_id`; ownership enforced on run, files,
-stream, download, preview, scorecard, stats and export (incl. continue
-mode). Live progress authenticates via httpOnly SameSite cookie; downloads
-via fetch + Bearer + blob (no tokens in URLs). Old ownerless runs keep
-`user_id NULL` and are hidden from listings but still viewable by id.
-`/runs` requires auth and filters by `user_id`. The server `GITHUB_TOKEN`
-fallback in `/export/github` is removed — users supply their own PAT per
-export. CORS moves to a required allowlist. Rate limiting becomes
-per-user + real client IP (`X-Forwarded-For` from Render). Schema moves to
-Supabase migrations with RLS enabled on all tables.
+**Decision.** `services/auth.py` verifies Supabase JWTs: RS256 via
+`SUPABASE_JWKS_URL` (JWKS cached 1h) or HS256 via `SUPABASE_JWT_SECRET`
+(local dev). Tokens travel only via `Authorization: Bearer` header or the
+`access_token` cookie — never a URL query param. Two modes, chosen by env
+at call time: `required` (either env var set → missing/invalid token =
+401) and `open` (unset → anonymous local/demo use, visible in `/api/health`
+as `auth_mode`). Only `sub` (user uuid) and `email` claims are extracted;
+`role: anon` tokens are rejected — the anon key shares the signing secret
+but is not a session. Misconfiguration (verify with no backend configured)
+fails loud (500), never a silent pass.
+
+Every run gets a `user_id` (SQLite + PG inline migrations, plus
+`backend/migrations/0001_supabase_auth.sql` with RLS policies for own +
+ownerless-legacy rows and a `schema_migrations`-tracked `apply.py`
+runner); ownership is enforced on status, stream, files, preview,
+scorecard, download, export, history listing, stats and continue mode — a
+foreign run is a plain 404 (no existence leak). Legacy ownerless runs
+(`user_id NULL`) stay visible to everyone signed in. In open mode
+everything behaves as before (public demo).
+
+**Deviations from the original plan, deliberate:** (1) `/runs` shows
+prompts in both modes — in required mode anonymous callers can never reach
+it (401), so cross-user leakage is already impossible and redacting would
+only break the local demo's history UI; (2) migrations live in
+`backend/migrations/` with a plain SQL runner rather than the Supabase CLI
+— the deployed DB is reached via Render's pooled connection, and a plain
+runner keeps deploys provider-agnostic.
+
+## D8 — Keys out of URLs; per-user rate limiting (2026-12-28, Phase 1)
+
+**Decision.** `services/guard.py` accepts the API key from X-API-Key,
+Bearer header or `api_key` cookie — `?api_key=` is no longer a transport
+(the browser download flow is fetch + blob, so this costs nothing). Rate
+limiting keys by authenticated `user_id` when signed in, else by real
+client IP (`X-Forwarded-For` first hop, as set by Render; falls back to
+the socket peer).
+
+**Why.** Keys/tokens in URLs leak into server logs, browser history and
+Referer headers; per-IP limits punish users behind a NAT. Trade-offs,
+documented: X-Forwarded-For is trustworthy only behind exactly one proxy
+(Render sets it); the limiter is in-memory single-process — an honest local
+cap, not a production limiter.
+
+**Rejected.** Keeping the query param for the plain `<a>` download link
+(fetch + blob replaces it); trusting XFF on self-hosted multi-proxy
+setups (documented instead of coded around).
+
+## D9 — No server GITHUB_TOKEN fallback (2026-12-28, Phase 1)
+
+**Decision.** `/export/github` uses ONLY the token supplied in the request
+body; the former `os.getenv("GITHUB_TOKEN")` fallback is removed.
+
+**Why.** The fallback let any visitor push using the server's GitHub
+credentials — a visitor's export must never act as the server's identity.
+The frontend collects the user's own PAT per export.
+
+## D10 — CORS allowlist with credentials (2026-12-28, Phase 1)
+
+**Decision.** `ALLOWED_ORIGIN` unset = no cross-origin access (the
+same-origin static frontend at `/` still works). Set = comma-separated
+exact origins (the Vercel URL). `allow_credentials=True` (required for
+cross-origin cookie-auth SSE) — safe only because the wildcard is gone;
+`ALLOW_CORS_WILDCARD=true` is an explicit local-dev escape hatch.
+
+## D11 — shell=True executor removed; Windows-style paths rejected (2026-12-28, Phase 1)
+
+**Decision.** `SubprocessExecutor` (subprocess.run with shell=True behind a
+first-token allowlist) is deleted; `IsolatedExecutor` remains the always-
+unavailable stub, and Phase 4 sandboxing will use a container runner. Also:
+`resolve_safe_path` now rejects Windows drive letters (`C:\src`, `c:/x`)
+and any backslash outright.
+
+**Why.** A shell allowlist is trivially bypassed (`python -c`, command
+substitution), and the class was unreachable from the served app — risk
+with no benefit.

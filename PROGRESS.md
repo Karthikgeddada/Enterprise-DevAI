@@ -38,8 +38,50 @@ test_health_and_failures.py. All LLM calls mocked.
 Request budget per build: ~6-7 typical, ≤8 nominal cap, worst case ~21 only
 under sustained provider outages; 429 → 1 retry; 402/daily-limit → 0 retries.
 
-## Phase 1 — Security (auth, ownership, RLS, rate limits) — NOT STARTED
-Plan recorded in docs/DECISIONS.md D7.
+## Phase 1 — Security (auth, ownership, RLS, rate limits) — DONE
+Implemented exactly as pre-recorded in DECISIONS.md D7 (plus D8–D11 for the
+hardening details and deviations, all recorded there).
+
+- `services/auth.py` (NEW): Supabase JWT verification (RS256 via
+  SUPABASE_JWKS_URL with 1h JWKS cache, or HS256 via SUPABASE_JWT_SECRET);
+  open/required modes by env; Bearer header or access_token cookie only;
+  anon-role tokens rejected; /api/health reports auth_mode.
+- `services/guard.py`: keys via X-API-Key/Bearer/api_key cookie (query param
+  removed); rate limit keyed by user id or real client IP (X-Forwarded-For
+  first hop, Render), window/max envs unchanged.
+- `services/run_store.py`: user_id column (SQLite + PG inline migrations);
+  save/load round-trip user_id; list_runs + fetch_stats_rows scoped by
+  owner (own + legacy NULL rows); PG upsert COALESCEs user_id.
+- `services/generation_service.py`: start_generation(user_id=...) threads
+  ownership into runs and continue-mode base-run checks (foreign base =
+  same "not found" error as missing).
+- `routes/api.py`: _own_run() on status, stream, files, preview, scorecard,
+  download (both formats), export/github, /runs and /stats scoped; auth deps
+  on every run endpoint; server GITHUB_TOKEN fallback REMOVED (user PAT
+  only); /api/health includes auth_mode.
+- `app/main.py`: CORS allowlist-only (ALLOWED_ORIGIN, comma-separated;
+  unset = same-origin only), allow_credentials=True,
+  ALLOW_CORS_WILDCARD=true local-dev escape hatch.
+- `migrations/` (NEW): 0001_supabase_auth.sql (columns, index, RLS policies
+  own-or-legacy) + apply.py idempotent runner with schema_migrations table.
+- `security/path_validator.py`: Windows drive letters (C:\, c:/x) and any
+  backslash rejected.
+- `execution/isolated_executor.py`: SubprocessExecutor (shell=True allowlist)
+  deleted entirely.
+- `.env.example`, `backend/requirements-web.txt` (PyJWT, cryptography)
+  updated.
+
+Tests: 302 passed, 7 skipped (was 276 after Phase 0). New:
+test_auth.py (14 tests), test_ownership.py (10 tests), Windows-path tests in
+test_path_security.py. Updated deliberately: test_api_guard (query param
+now rejected; bucket key ip:testclient), test_github_export (env-token
+fallback now refused), test_edited_files/test_multi_model (fake signatures,
+  run seeding for owner checks). All LLM calls mocked; no network/DB dials.
+
+Deploy notes (Render): set SUPABASE_JWKS_URL (or SUPABASE_JWT_SECRET) and
+ALLOWED_ORIGIN=<frontend URL>; run `python backend/migrations/apply.py`
+with DATABASE_URL once. Without those envs the app stays in open mode and
+behaves exactly as the current deployment.
 
 ## Phase 2 — Structure & cleanup — NOT STARTED
 ## Phase 3 — React + TS frontend — NOT STARTED
