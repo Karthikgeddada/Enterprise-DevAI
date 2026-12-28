@@ -41,6 +41,31 @@ def get_run_model_tier() -> str:
     return _run_model_tier.get()
 
 
+# Per-run request budget: a build costs ~6-7 model calls; the cap stops a
+# retry storm from burning the shared free-tier quota (50/day on OpenRouter
+# free models). Reads the env at call time so tests can shrink it.
+def _run_request_budget() -> int:
+    try:
+        return max(1, int(os.getenv("RUN_REQUEST_BUDGET", "10")))
+    except ValueError:
+        return 10
+
+
+_run_request_count: ContextVar[int] = ContextVar("run_request_count", default=0)
+
+
+def bump_run_requests() -> int:
+    """Count one outbound model request for this run; returns the new count."""
+    n = _run_request_count.get() + 1
+    _run_request_count.set(n)
+    return n
+
+
+def reset_run_requests() -> None:
+    """Reset the per-run counter (called at run start; tests use it too)."""
+    _run_request_count.set(0)
+
+
 def resolve_run_provider() -> str:
     """Provider this run should use: per-run override, else the deployment
     default. Single source of truth for BOTH agent paths — generate_response
@@ -141,6 +166,15 @@ async def generate_response(prompt_or_messages) -> str:
     """
     Unified ASYNC LLM generation supporting Groq (Free Tier) and Ollama (Local).
     """
+    n = bump_run_requests()
+    if n > _run_request_budget():
+        # Wording matters: the pipeline's failure classifier maps this to
+        # quota_exhausted (never retried) and shows a clear message.
+        raise Exception(
+            f"Run request budget exceeded: this build already made {n - 1} "
+            "model requests (cap set by RUN_REQUEST_BUDGET). Stopping to "
+            "protect the shared daily limit."
+        )
     if isinstance(prompt_or_messages, str):
         messages = [{"role": "user", "content": prompt_or_messages}]
     else:
@@ -172,7 +206,9 @@ async def generate_response(prompt_or_messages) -> str:
         provider = GeminiProvider()
         # Demand spikes ("503 ... high demand") are common on the free tier;
         # bounded backoff retries them instead of failing the whole run.
-        retry = RetryPolicy(max_retries=4)
+        # max_retries=2 + rate_limit_retries=1 caps the worst case so one bad
+        # build cannot burn the shared daily quota (see docs/DECISIONS.md).
+        retry = RetryPolicy(max_retries=2, rate_limit_retries=1)
 
         async def _gemini_call() -> str:
             response = await provider.generate(GenerationRequest(
@@ -193,7 +229,7 @@ async def generate_response(prompt_or_messages) -> str:
         from providers.errors import ProviderError, classify_error
         from providers.retry import RetryPolicy
 
-        retry = RetryPolicy(max_retries=4)
+        retry = RetryPolicy(max_retries=2, rate_limit_retries=1)
         tier = get_run_model_tier()
         model_id = (OPENROUTER_PREMIUM_MODEL if tier == "premium"
                     else OPENROUTER_FREE_MODEL if tier == "free"
@@ -229,7 +265,7 @@ async def generate_response(prompt_or_messages) -> str:
         if not api_key:
             raise Exception("DEEPSEEK_API_KEY is missing! Get one at https://platform.deepseek.com and set it in your environment (or .env / Render env vars).")
 
-        retry = RetryPolicy(max_retries=4)
+        retry = RetryPolicy(max_retries=2, rate_limit_retries=1)
 
         async def _deepseek_call() -> str:
             try:

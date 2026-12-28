@@ -14,7 +14,9 @@ class ProviderRegistry:
 
     def __init__(self):
         self._providers: Dict[str, BaseProvider] = {}
-        self._retry_policy = RetryPolicy(max_retries=3, base_delay=1.0, max_delay=30.0)
+        # Shared free-tier quota guard: cap retries (1 for 429s) so one
+        # coding retry storm cannot exhaust the daily limit.
+        self._retry_policy = RetryPolicy(max_retries=2, base_delay=1.0, max_delay=30.0, rate_limit_retries=1)
         self._fallback_chain: List[str] = []
         self._register_all()
 
