@@ -83,7 +83,41 @@ ALLOWED_ORIGIN=<frontend URL>; run `python backend/migrations/apply.py`
 with DATABASE_URL once. Without those envs the app stays in open mode and
 behaves exactly as the current deployment.
 
-## Phase 2 — Structure & cleanup — NOT STARTED
+## Phase 2 — Structure & cleanup — DONE (2026-12-29)
+
+- Dead subsystem removal (import-graph verified unreachable first): deleted
+  `backend/storage/` (repository, sqlite_repository), `backend/workflows/`
+  (graph, task_state), `services/{persistence,task_service,diff_service,
+  project_service,checkpoint_service,usage_service}.py`, `security/audit.py`,
+  `config/settings.py` (dead DEVTEAM_* settings), `agents/{planner_agent,
+  context_agent}.py`; coder_agent lost its dead project_id/task_id params and
+  unreachable usage hook. Obsolete tests (test_integration,
+  test_project_persistence, test_diff_patch, test_task_state) removed in a
+  SEPARATE commit, only after a green scratch-suite run.
+- Event-loop persistence fix: single FIFO writer thread serializes all
+  run_store writes; hot paths (_add_activity, _tool_end, both pipeline log
+  closures) queue coalesced dirty-flag writes; run start + terminal states
+  use the durable synchronous persist. New test pins coalescing (50 queued
+  checkpoints → ≤10 writes, final state durable).
+- `migrations/apply.py` shipped a broken string literal (mangled escape) —
+  fixed; new `tests/test_syntax_sweep.py` parses every backend .py file.
+- ruff + mypy adopted (`backend/pyproject.toml`) — ~500 findings fixed
+  (typing modernization, import order, raise-from-in-except, async-generator
+  supertype signature, DeepSeek str|None return, selected_model guard);
+  `coder_agent_legacy` deleted (its call was missing `context` — would
+  TypeError if ever invoked); asyncio tasks now hold strong refs (no mid-run
+  GC). See DECISIONS.md D12.
+- generation_service split: persistence writer extracted to
+  `services/run_persistence.py`; historical names kept as aliases in
+  generation_service so callers/tests unchanged (see D13). Engine-orchestration
+  dedupe evaluated and REJECTED — dispatcher already thin, engines stay
+  independent. Pydantic request models already existed
+  (PromptRequest/GithubExportRequest) — no churn.
+
+Tests: 250 passed, 7 skipped, 3 warnings (~5s; was 302 before obsolete-test
+removal, 245 baseline). ruff: clean. mypy: clean (51 files). All LLM calls
+mocked; no network/DB dials.
+
 ## Phase 3 — React + TS frontend — NOT STARTED
 ## Phase 4 — Review diffs, sandboxed tests, resume — NOT STARTED
 ## Phase 5 — Observability & CI — NOT STARTED

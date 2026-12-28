@@ -149,14 +149,58 @@ exact origins (the Vercel URL). `allow_credentials=True` (required for
 cross-origin cookie-auth SSE) — safe only because the wildcard is gone;
 `ALLOW_CORS_WILDCARD=true` is an explicit local-dev escape hatch.
 
-## D11 — shell=True executor removed; Windows-style paths rejected (2026-12-28, Phase 1)
+## D12 — Lint + typing baseline: ruff and mypy adopted (2026-12-29, Phase 2)
 
-**Decision.** `SubprocessExecutor` (subprocess.run with shell=True behind a
-first-token allowlist) is deleted; `IsolatedExecutor` remains the always-
-unavailable stub, and Phase 4 sandboxing will use a container runner. Also:
-`resolve_safe_path` now rejects Windows drive letters (`C:\src`, `c:/x`)
-and any backslash outright.
+**Decision.** `backend/pyproject.toml` now carries the tool config: ruff
+(target py312; select E/F/W/I/B/UP/C4/SIM/RUF) and mypy (incremental —
+`check_untyped_defs`, `no_implicit_optional`, tests excluded until
+annotations land), plus pytest config. Finds are ignored individually,
+with a reason in the file, never blanket-suppressed: EXE002 (workspace
+checkouts carry +x but git records 100644 — not a repo issue), B008
+(FastAPI's `Depends()` in defaults is the framework idiom), BLE001/S110
+(the pipeline contract is "never crash the app", so broad excepts are
+deliberate and narrowed where it matters), RUF012 (mutable class
+defaults — known debt), E501/SIM108/SIM117/RUF001-003 (line length is
+formatter territory; ternary/nested-with rewrites hurt readability; the
+unicode punctuation in feed strings is intentional).
 
-**Why.** A shell allowlist is trivially bypassed (`python -c`, command
-substitution), and the class was unreachable from the served app — risk
-with no benefit.
+**Why.** ~500 findings at baseline, mostly mechanical (PEP 585/604 typing
+modernization, import order, unused imports). All fixed and verified
+before commit (pytest + ruff + mypy green in a fresh clone). Two real
+bugs surfaced: `coder_agent_legacy` called `coder_agent` without the
+required `context` argument (dead code that would TypeError if ever
+invoked — deleted) and `migrations/apply.py` shipped with an unterminated
+string literal (mangled regex escape) that would have killed the one-time
+Render migration — fixed, plus a new syntax sweep test parsing every
+backend .py file.
+
+**Rejected.** Strict mypy now (`disallow_untyped_defs` everywhere) —
+annotation work is staged after structure lands; committing lint fixes
+without running the suite in a fresh clone (the earlier apply.py bug
+proved green tests alone can hide script-level syntax errors).
+
+## D13 — generation_service split scope; engine dedupe rejected (2026-12-29, Phase 2)
+
+**Decision.** The single-writer persistence machinery moves to
+`services/run_persistence.py` — `persist` (durable synchronous write),
+`persist_async` (coalesced hot-path write), `flush` (drain), plus
+`attach_runs()` which binds the live run dict. `generation_service`
+keeps the historical names (`_persist`, `_persist_async`,
+`_flush_persistence`) as module aliases, so callers and tests are
+unchanged. The binding is attached as a *callable* reading the current
+`_runs` attribute, so tests that rebind `gs._runs` keep persistence
+working.
+
+**Why.** generation_service had grown to 657 lines mixing pipeline
+orchestration with persistence infrastructure; the writer is a
+self-contained concern with its own docstring contract and its own
+thread.
+
+**Rejected.** Deduping the custom-vs-langgraph orchestration in
+`_run_pipeline`: the dispatcher is ~50 lines whose branches share only
+the log/persist wiring; merging them would couple two deliberately
+independent engines (langgraph is an optional import with fallback).
+Also rejected: moving the activity emitters out — they are
+pipeline-internal. Pydantic request models were NOT added anew —
+`PromptRequest`/`GithubExportRequest` already exist in `routes/api.py`;
+churn would add risk for zero product value.
