@@ -9,21 +9,22 @@ Statuses emitted (must match frontend/app.js):
     reviewing, debugging, testing, documenting, completed, failed
 """
 import asyncio
+import contextlib
 import os
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from agents.requirement_agent import requirement_agent
 from agents.architect_agent import architect_agent, architecture_files
 from agents.coder_agent import coder_agent
-from agents.reviewer_agent import reviewer_agent
 from agents.debugger_agent import debugger_agent
-from agents.tester_agent import tester_agent
 from agents.documentation_agent import documentation_agent
 from agents.packager_agent import packager_agent
+from agents.requirement_agent import requirement_agent
+from agents.reviewer_agent import reviewer_agent
+from agents.tester_agent import tester_agent
 from services import run_store
 from services.failure_cause import classify_exception
 
@@ -35,7 +36,11 @@ MIN_PROMPT_CHARS = 10
 # In-memory run store: the live working copy the pipeline mutates on every
 # step. Every change is mirrored to SQLite (services.run_store) so runs
 # survive worker restarts - see _load/_persist below.
-_runs: Dict[str, Dict[str, Any]] = {}
+_runs: dict[str, dict[str, Any]] = {}
+
+# Strong references to in-flight pipeline tasks (asyncio keeps only weak
+# refs; without this a run can be garbage-collected mid-pipeline).
+_background_tasks: set = set()
 
 _TERMINAL = ("completed", "failed")
 
@@ -79,7 +84,7 @@ def _flush_persistence() -> None:
     _persist_exec.submit(lambda: None).result()
 
 
-def _write_snapshot(run_id: str, run: Dict[str, Any]) -> None:
+def _write_snapshot(run_id: str, run: dict[str, Any]) -> None:
     """Copy-then-write so concurrent list appends can never race the dump."""
     activity = run.get("activity")
     run_store.save(
@@ -104,10 +109,9 @@ def _pwriter(run_id: str, once: bool = False) -> None:
     while True:
         run = _runs.get(run_id)
         if run is not None:
-            try:
+            # run_store.save already never raises; this is belt and braces.
+            with contextlib.suppress(Exception):
                 _write_snapshot(run_id, run)
-            except Exception:
-                pass  # run_store.save already never raises; belt and braces
         with _persist_lock:
             if (not once and run_id in _persist_dirty and run_id in _runs):
                 _persist_dirty.discard(run_id)
@@ -125,7 +129,7 @@ _persist_dirty: set = set()     # run_ids changed again while a write was in fli
 _persist_exec = ThreadPoolExecutor(max_workers=1, thread_name_prefix="runstore")
 
 
-def _load(run_id: str) -> Optional[Dict[str, Any]]:
+def _load(run_id: str) -> dict[str, Any] | None:
     """Fetch a run from memory, or rehydrate it from SQLite after a restart.
 
     A run found on disk in a non-terminal state belonged to a pipeline that
@@ -162,7 +166,7 @@ def _load(run_id: str) -> Optional[Dict[str, Any]]:
     return run
 
 
-def _sanitize_path(path: Any) -> Optional[str]:
+def _sanitize_path(path: Any) -> str | None:
     """Return a safe relative path, or None if the path is unsafe."""
     if not path or not isinstance(path, str):
         return None
@@ -173,9 +177,9 @@ def _sanitize_path(path: Any) -> Optional[str]:
     return "/".join(parts)
 
 
-def _sanitize_files(files: Any) -> List[Dict[str, str]]:
+def _sanitize_files(files: Any) -> list[dict[str, str]]:
     """Keep only files with a safe path and string content."""
-    safe: List[Dict[str, str]] = []
+    safe: list[dict[str, str]] = []
     if not isinstance(files, list):
         return safe
     for f in files:
@@ -189,9 +193,9 @@ def _sanitize_files(files: Any) -> List[Dict[str, str]]:
     return safe
 
 
-def _project_context(base_files: List[Dict[str, str]], per_file: int = 6000, max_chars: int = 60000) -> str:
+def _project_context(base_files: list[dict[str, str]], per_file: int = 6000, max_chars: int = 60000) -> str:
     """Render the current project files as context for the coder agent."""
-    parts: List[str] = []
+    parts: list[str] = []
     for f in base_files:
         content = f["content"]
         if len(content) > per_file:
@@ -200,7 +204,7 @@ def _project_context(base_files: List[Dict[str, str]], per_file: int = 6000, max
     return "\n\n".join(parts)[:max_chars]
 
 
-def _merge_files(base_files: List[Dict[str, str]], changes: List[Dict[str, str]]) -> List[Dict[str, str]]:
+def _merge_files(base_files: list[dict[str, str]], changes: list[dict[str, str]]) -> list[dict[str, str]]:
     """Overlay the coder's changed files onto the base project (by path)."""
     merged = {f["path"]: f["content"] for f in base_files}
     for f in changes:
@@ -208,14 +212,14 @@ def _merge_files(base_files: List[Dict[str, str]], changes: List[Dict[str, str]]
     return [{"path": p, "content": c} for p, c in merged.items()]
 
 
-def _dedupe_files(files: List[Dict[str, str]]) -> List[Dict[str, str]]:
+def _dedupe_files(files: list[dict[str, str]]) -> list[dict[str, str]]:
     """Drop duplicate paths, first occurrence wins.
 
     On continue runs the freshly generated ARCHITECTURE docs precede the
     copies inherited from the base project, so the new ones are kept.
     """
     seen = set()
-    out: List[Dict[str, str]] = []
+    out: list[dict[str, str]] = []
     for f in files:
         if f["path"] in seen:
             continue
@@ -233,7 +237,7 @@ def _dedupe_files(files: List[Dict[str, str]]) -> List[Dict[str, str]]:
 # Every event carries a ts; the SSE feed ships the whole list and the
 # frontend renders it. Emitters never raise.
 
-def _add_activity(run_id: str, entry: Dict[str, Any]) -> None:
+def _add_activity(run_id: str, entry: dict[str, Any]) -> None:
     run = _runs.get(run_id)
     if run is None:
         return
@@ -284,7 +288,7 @@ def _file_events(run_id: str, raw_files: Any) -> int:
     return n
 
 
-async def _run_pipeline(run_id: str, prompt: str, base_files: Optional[List[Dict[str, str]]] = None) -> None:
+async def _run_pipeline(run_id: str, prompt: str, base_files: list[dict[str, str]] | None = None) -> None:
     """Dispatch to the selected pipeline engine.
 
     PIPELINE_ENGINE env: "custom" (default - the proven asyncio pipeline) or
@@ -342,7 +346,7 @@ async def _run_pipeline(run_id: str, prompt: str, base_files: Optional[List[Dict
     await _run_custom_pipeline(run_id, prompt, base_files)
 
 
-async def _run_custom_pipeline(run_id: str, prompt: str, base_files: Optional[List[Dict[str, str]]] = None) -> None:
+async def _run_custom_pipeline(run_id: str, prompt: str, base_files: list[dict[str, str]] | None = None) -> None:
     run = _runs[run_id]
 
     def log(msg: Any) -> None:
@@ -430,7 +434,7 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: Optional[Li
             else:
                 _tool_end(run_id, "Checking code", "failed",
                           f"{len(vres.errors)} error(s), {len(vres.warnings)} warning(s)")
-        except Exception as ve:  # noqa: BLE001
+        except Exception as ve:
             _tool_end(run_id, "Checking code", "done", f"Checks skipped ({str(ve)[:80]})")
 
         run["status"] = "testing"
@@ -488,7 +492,7 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: Optional[Li
         _persist(run_id)
 
 
-def _sanitize_edited_files(edited_files) -> List[Dict[str, str]]:
+def _sanitize_edited_files(edited_files) -> list[dict[str, str]]:
     """Validate user-edited files from the in-browser editor. Returns a
     clean [{path, content}] list; raises ValueError so bad input becomes
     a 400 instead of a failed run."""
@@ -498,7 +502,7 @@ def _sanitize_edited_files(edited_files) -> List[Dict[str, str]]:
         raise ValueError("edited_files must be a list of {path, content} objects.")
     if len(edited_files) > 50:
         raise ValueError("Too many edited files (max 50).")
-    out: List[Dict[str, str]] = []
+    out: list[dict[str, str]] = []
     for e in edited_files:
         if not isinstance(e, dict):
             raise ValueError("Each edited file must be an object with 'path' and 'content'.")
@@ -512,11 +516,11 @@ def _sanitize_edited_files(edited_files) -> List[Dict[str, str]]:
     return out
 
 
-async def start_generation(prompt: str, base_run_id: Optional[str] = None,
-                           provider: Optional[str] = None,
-                           edited_files: Optional[List[Dict[str, str]]] = None,
-                           model_tier: Optional[str] = None,
-                           user_id: Optional[str] = None) -> str:
+async def start_generation(prompt: str, base_run_id: str | None = None,
+                           provider: str | None = None,
+                           edited_files: list[dict[str, str]] | None = None,
+                           model_tier: str | None = None,
+                           user_id: str | None = None) -> str:
     """Start a generation run in the background. Returns the run id.
 
     With base_run_id, the run continues development on that completed run's
@@ -543,7 +547,7 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
 
     # Validate early (before the task starts) so bad input is a 400, not a
     # failed run. "auto" and None both mean the deployment default.
-    from config.llm_config import set_run_provider, provider_choices
+    from config.llm_config import provider_choices, set_run_provider
     valid = {c["id"] for c in provider_choices()}
     if provider is None or provider == "auto":
         provider = ""
@@ -553,7 +557,7 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
     if model_tier is not None and model_tier not in ("free", "premium"):
         raise ValueError("model_tier must be 'free' or 'premium'.")
 
-    base_files: Optional[List[Dict[str, str]]] = None
+    base_files: list[dict[str, str]] | None = None
     if base_run_id:
         base = _load(base_run_id)
         if not base:
@@ -585,8 +589,8 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
 
     # Pre-build quota gate: block when the shared free-tier daily pool cannot
     # afford one more build (~7 requests); warn when it is running low.
-    from services import quota as quota_service
     from config.llm_config import LLM_PROVIDER as _DEFAULT_PROVIDER
+    from services import quota as quota_service
     quota_warning = quota_service.check_before_build(provider, _DEFAULT_PROVIDER)
 
     run_id = uuid.uuid4().hex[:12]
@@ -612,11 +616,15 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
         "user_id": user_id,
     }
     _persist(run_id)
-    asyncio.create_task(_run_pipeline(run_id, prompt.strip(), base_files))
+    # Keep a reference: asyncio only keeps weak refs to tasks, so an
+    # unreferenced task can be garbage-collected mid-run.
+    task = asyncio.create_task(_run_pipeline(run_id, prompt.strip(), base_files))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
     return run_id
 
 
-def get_run(run_id: str) -> Optional[Dict[str, Any]]:
+def get_run(run_id: str) -> dict[str, Any] | None:
     """Full run dict (live or rehydrated), with run_id attached.
 
     Used by the scorecard; exposes exactly the stored state, no more.
@@ -628,7 +636,7 @@ def get_run(run_id: str) -> Optional[Dict[str, Any]]:
     run["run_id"] = run_id
     return run
 
-def get_status(run_id: str) -> Optional[Dict[str, Any]]:
+def get_status(run_id: str) -> dict[str, Any] | None:
     run = _load(run_id)
     if not run:
         return None
@@ -641,7 +649,7 @@ def get_status(run_id: str) -> Optional[Dict[str, Any]]:
     }
 
 
-def get_files(run_id: str) -> Optional[List[Dict[str, str]]]:
+def get_files(run_id: str) -> list[dict[str, str]] | None:
     """Return generated files (only meaningful once status is completed)."""
     run = _load(run_id)
     if not run:

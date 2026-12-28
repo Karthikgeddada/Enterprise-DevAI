@@ -87,7 +87,7 @@ def _run_graph(monkeypatch, prompt="build a demo app", base_files=None, **mock_k
 
 
 def test_issues_path_runs_debugger(monkeypatch):
-    final, statuses, logs, calls = _run_graph(monkeypatch)
+    final, statuses, _logs, calls = _run_graph(monkeypatch)
     assert statuses == FULL_STATUSES
     assert calls["debugger"] == 1
     # debugger output replaces the coder's files; test + docs are appended
@@ -102,7 +102,7 @@ def test_lgtm_review_skips_debugger(monkeypatch):
     assert "debugging" not in statuses
     assert statuses == [s for s in FULL_STATUSES if s != "debugging"]
     assert calls["debugger"] == 0
-    assert any("LGTM" in l for l in logs)
+    assert any("LGTM" in line for line in logs)
     # without review issues the coder's files pass through untouched
     assert final["final_files"][0]["content"] == "print('hi')"
 
@@ -128,7 +128,7 @@ def test_coder_retries_malformed_json(monkeypatch):
 
     final, statuses, logs, calls = _run_graph(monkeypatch, coder_fn=coder_fn)
     assert calls["coder"] == 2  # failed once, retried once, succeeded
-    assert any("retrying" in l for l in logs)
+    assert any("retrying" in line for line in logs)
     # the retry makes "generating_code" fire twice - collapse repeats
     assert list(dict.fromkeys(statuses)) == FULL_STATUSES
     assert final["final_files"]
@@ -147,7 +147,7 @@ def test_coder_retry_exhaustion_raises(monkeypatch):
     with pytest.raises(ProviderError):
         asyncio.run(lg.execute("run1", "p", None, statuses.append, logs.append))
     assert calls["coder"] == lg.MAX_CODER_ATTEMPTS
-    assert any("retrying" in l for l in logs)
+    assert any("retrying" in line for line in logs)
     assert statuses[0] == "analyzing_requirements"
     assert statuses[-1] == "generating_code"
     assert "reviewing" not in statuses
@@ -167,7 +167,7 @@ def test_non_retryable_coder_error_fails_fast(monkeypatch):
 
 def test_continue_mode_merges_base_files(monkeypatch):
     change = [{"path": "app.py", "content": "print('v2')"}]
-    calls = _mock_agents(
+    _mock_agents(
         monkeypatch,
         review_text="LGTM",  # clean review: no debugger overwrite of the merge
         coder_fn=lambda attempt: [dict(f) for f in change],
@@ -180,7 +180,7 @@ def test_continue_mode_merges_base_files(monkeypatch):
     )
     contents = {f["path"]: f["content"] for f in final["final_files"]}
     assert contents["app.py"] == "print('v2')"  # coder change overlaid the base
-    assert any("Continuing development" in l for l in logs)
+    assert any("Continuing development" in line for line in logs)
     assert statuses == [s for s in FULL_STATUSES if s != "debugging"]
 
 
@@ -284,4 +284,4 @@ def test_langgraph_missing_dependency_falls_back(monkeypatch):
     run = _seed_run("engine-fallback")
     asyncio.run(gs._run_pipeline("engine-fallback", "p"))
     assert used == ["engine-fallback"]  # fell back to the proven custom engine
-    assert any("unavailable" in l for l in run["logs"])
+    assert any("unavailable" in line for line in run["logs"])

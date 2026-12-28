@@ -1,8 +1,7 @@
 import ast
 import json
-import os
 import re
-from typing import List, Dict, Any
+from typing import Any
 
 from execution.base import BaseValidator, ValidationResult
 
@@ -14,7 +13,7 @@ class StaticValidator(BaseValidator):
     def level(self) -> str:
         return 'static'
 
-    def validate(self, project_id: str, files: List[Dict[str, str]]) -> ValidationResult:
+    def validate(self, project_id: str, files: list[dict[str, str]]) -> ValidationResult:
         result = ValidationResult(level='static', passed=True)
 
         py_files = [f for f in files if f.get('path', '').endswith('.py')]
@@ -65,14 +64,14 @@ class StaticValidator(BaseValidator):
         result.summary = f"{passed_count}/{len(result.checks)} checks passed, {len(result.warnings)} warnings"
         return result
 
-    def _check_python_syntax(self, path: str, content: str) -> Dict[str, Any]:
+    def _check_python_syntax(self, path: str, content: str) -> dict[str, Any]:
         try:
             ast.parse(content, filename=path)
             return {'passed': True, 'message': 'Syntax OK'}
         except SyntaxError as e:
             return {'passed': False, 'message': f'Syntax error at line {e.lineno}: {e.msg}'}
 
-    def _check_json(self, path: str, content: str) -> Dict[str, Any]:
+    def _check_json(self, path: str, content: str) -> dict[str, Any]:
         if not content.strip():
             return {'passed': True, 'message': 'Empty JSON file'}
         try:
@@ -81,14 +80,14 @@ class StaticValidator(BaseValidator):
         except json.JSONDecodeError as e:
             return {'passed': False, 'message': f'JSON parse error: {e}'}
 
-    def _check_html(self, path: str, content: str) -> Dict[str, Any]:
+    def _check_html(self, path: str, content: str) -> dict[str, Any]:
         if '<html' not in content.lower() and '<!doctype' not in content.lower():
             return {'passed': False, 'message': 'Missing <html> or <!doctype> tag'}
         if '</html>' not in content.lower():
             return {'passed': False, 'message': 'Missing closing </html> tag'}
         return {'passed': True, 'message': 'HTML structure OK'}
 
-    def _check_security_issues(self, path: str, content: str) -> Dict[str, Any]:
+    def _check_security_issues(self, path: str, content: str) -> dict[str, Any]:
         issues = []
         if re.search(r'(api_key|secret|password|token)\s*=\s*["\'][a-zA-Z0-9]{10,}', content, re.IGNORECASE):
             issues.append('Possible hardcoded secret')

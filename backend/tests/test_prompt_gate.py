@@ -89,6 +89,6 @@ class TestRequestBudget:
         assert "request budget exceeded" in str(exc).lower()
 
     def test_budget_error_classifies_as_quota(self):
-        from services.failure_cause import classify_exception, CAUSE_QUOTA
+        from services.failure_cause import CAUSE_QUOTA, classify_exception
         exc = Exception("Run request budget exceeded: this build already made 10 model requests.")
         assert classify_exception(exc)["cause"] == CAUSE_QUOTA

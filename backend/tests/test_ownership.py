@@ -16,8 +16,7 @@ from fastapi.testclient import TestClient
 
 import routes.api as api
 from services import generation_service as gs
-from services import guard
-from services import run_store
+from services import guard, run_store
 
 SECRET = "test-secret"
 FILES = [{"path": "main.py", "content": "print('hi')\n"}]

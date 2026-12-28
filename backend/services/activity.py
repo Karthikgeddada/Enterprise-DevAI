@@ -12,14 +12,16 @@ run; every agent call in that task inherits it, the same way run
 provider/tier travel via ContextVar. Outside a pipeline (CLI, tests)
 the emitter is None and every helper is a safe no-op.
 """
+import contextlib
 import contextvars
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
-_emitter: contextvars.ContextVar[Optional[Callable[[Dict[str, Any]], None]]] = \
+_emitter: contextvars.ContextVar[Callable[[dict[str, Any]], None] | None] = \
     contextvars.ContextVar("activity_emitter", default=None)
 
 
-def set_emitter(fn: Callable[[Dict[str, Any]], None]):
+def set_emitter(fn: Callable[[dict[str, Any]], None]):
     """Install the current run's event sink. Returns a token for reset()."""
     return _emitter.set(fn)
 
@@ -28,16 +30,14 @@ def reset_emitter(token) -> None:
     _emitter.reset(token)
 
 
-def emit(entry: Dict[str, Any]) -> None:
+def emit(entry: dict[str, Any]) -> None:
     """Send one structured event to the active run, if any. Never raises:
     a broken feed must never take down a generation."""
     fn = _emitter.get()
     if fn is None:
         return
-    try:
+    with contextlib.suppress(Exception):
         fn(entry)
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def thought(text: Any) -> None:

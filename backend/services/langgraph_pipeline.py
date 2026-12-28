@@ -18,23 +18,23 @@ LGTM (the custom engine always ran it).
 
 Enabled with PIPELINE_ENGINE=langgraph (default stays "custom").
 """
-from typing import Any, Callable, Dict, List, Optional
-
-from typing_extensions import TypedDict
+from collections.abc import Callable
+from typing import Any
 
 # Imported at module level so importing this module fails cleanly when
 # langgraph is not installed - generation_service catches the ImportError and
 # falls back to the custom engine.
 from langgraph.graph import END, START, StateGraph
+from typing_extensions import TypedDict
 
-from agents.requirement_agent import requirement_agent
 from agents.architect_agent import architect_agent, architecture_files
 from agents.coder_agent import coder_agent
-from agents.reviewer_agent import reviewer_agent
 from agents.debugger_agent import debugger_agent
-from agents.tester_agent import tester_agent
 from agents.documentation_agent import documentation_agent
 from agents.packager_agent import packager_agent
+from agents.requirement_agent import requirement_agent
+from agents.reviewer_agent import reviewer_agent
+from agents.tester_agent import tester_agent
 from providers.errors import ErrorCategory, ProviderError
 
 # Total attempts for the coder node before the run fails (1 try + 2 retries).
@@ -49,18 +49,18 @@ Log = Callable[[Any], None]
 class PipelineState(TypedDict, total=False):
     prompt: str
     run_id: str
-    base_files: List[Dict[str, str]]
+    base_files: list[dict[str, str]]
     requirements: str
     architecture: str
-    arch_files: List[Dict[str, str]]  # ARCHITECTURE.md/.mmd (see architect_agent)
-    code_files: List[Dict[str, str]]
+    arch_files: list[dict[str, str]]  # ARCHITECTURE.md/.mmd (see architect_agent)
+    code_files: list[dict[str, str]]
     coder_attempts: int
     review: str
     review_ok: bool
-    test_files: List[Dict[str, str]]
-    docs_files: List[Dict[str, str]]
-    final_files: List[Dict[str, str]]
-    error: Optional[str]
+    test_files: list[dict[str, str]]
+    docs_files: list[dict[str, str]]
+    final_files: list[dict[str, str]]
+    error: str | None
 
 
 def _review_is_lgtm(review: str) -> bool:
@@ -88,23 +88,28 @@ def build_graph(set_status: SetStatus, log: Log):
     """
     # Deferred import: generation_service imports this module, so the shared
     # sanitize/context/merge helpers are pulled in at call time only.
-    from services.generation_service import _dedupe_files, _merge_files, _project_context, _sanitize_files
+    from services.generation_service import (
+        _dedupe_files,
+        _merge_files,
+        _project_context,
+        _sanitize_files,
+    )
 
-    async def requirements_node(state: PipelineState) -> Dict[str, Any]:
+    async def requirements_node(state: PipelineState) -> dict[str, Any]:
         set_status("analyzing_requirements")
         log("Analyzing requirements...")
         requirements = await requirement_agent(state["prompt"])
         log("Requirements extracted.")
         return {"requirements": requirements}
 
-    async def architecture_node(state: PipelineState) -> Dict[str, Any]:
+    async def architecture_node(state: PipelineState) -> dict[str, Any]:
         set_status("designing_architecture")
         log("Designing architecture...")
         architecture = await architect_agent(state["prompt"], state["requirements"])
         log("Architecture designed.")
         return {"architecture": architecture, "arch_files": architecture_files(architecture)}
 
-    async def code_node(state: PipelineState) -> Dict[str, Any]:
+    async def code_node(state: PipelineState) -> dict[str, Any]:
         set_status("generating_code")
         attempts = state.get("coder_attempts", 0)
         base_files = state.get("base_files") or []
@@ -145,7 +150,7 @@ def build_graph(set_status: SetStatus, log: Log):
             log(f"Generated {len(code_files)} code files.")
         return {"code_files": code_files}
 
-    async def review_node(state: PipelineState) -> Dict[str, Any]:
+    async def review_node(state: PipelineState) -> dict[str, Any]:
         set_status("reviewing")
         log("Reviewing code...")
         review = await reviewer_agent(state["code_files"])
@@ -155,7 +160,7 @@ def build_graph(set_status: SetStatus, log: Log):
             log("Reviewer says LGTM — skipping the debugger.")
         return {"review": review, "review_ok": review_ok}
 
-    async def debug_node(state: PipelineState) -> Dict[str, Any]:
+    async def debug_node(state: PipelineState) -> dict[str, Any]:
         set_status("debugging")
         log("Applying fixes if needed...")
         code_files = state["code_files"]
@@ -164,14 +169,14 @@ def build_graph(set_status: SetStatus, log: Log):
             code_files = fixed
         return {"code_files": code_files}
 
-    async def test_node(state: PipelineState) -> Dict[str, Any]:
+    async def test_node(state: PipelineState) -> dict[str, Any]:
         set_status("testing")
         log("Generating tests...")
         test_files = _sanitize_files(await tester_agent(state["code_files"]))
         log(f"Generated {len(test_files)} test files.")
         return {"test_files": test_files}
 
-    async def docs_node(state: PipelineState) -> Dict[str, Any]:
+    async def docs_node(state: PipelineState) -> dict[str, Any]:
         set_status("documenting")
         log("Writing documentation...")
         docs_files = _sanitize_files(
@@ -180,7 +185,7 @@ def build_graph(set_status: SetStatus, log: Log):
         log(f"Generated {len(docs_files)} documentation files.")
         return {"docs_files": docs_files}
 
-    async def package_node(state: PipelineState) -> Dict[str, Any]:
+    async def package_node(state: PipelineState) -> dict[str, Any]:
         arch_files = state.get("arch_files") or []
         await packager_agent({
             "run_id": state["run_id"],
@@ -229,10 +234,10 @@ def build_graph(set_status: SetStatus, log: Log):
 async def execute(
     run_id: str,
     prompt: str,
-    base_files: Optional[List[Dict[str, str]]],
+    base_files: list[dict[str, str]] | None,
     set_status: SetStatus,
     log: Log,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Run the LangGraph pipeline. Returns the final state.
 
     Raises on agent failure — the caller (generation_service) turns that into

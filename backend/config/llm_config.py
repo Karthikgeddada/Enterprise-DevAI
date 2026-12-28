@@ -1,7 +1,7 @@
 import os
 import threading
-import json
 from contextvars import ContextVar
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -149,16 +149,16 @@ def get_async_client():
             api_key="ollama", # Ignored by Ollama
             base_url=OLLAMA_BASE_URL
         ), "ollama"
-    
+
     # Default to Groq
     global _key_index
     if not API_KEYS:
         raise Exception("GROQ_API_KEY is missing! Please set it in Streamlit Secrets or your .env file.")
-    
+
     with _lock:
         key = API_KEYS[_key_index]
         _key_index = (_key_index + 1) % len(API_KEYS)
-    
+
     from groq import AsyncGroq
     return AsyncGroq(api_key=key), "groq"
 
@@ -195,15 +195,15 @@ async def generate_response(prompt_or_messages) -> str:
             )
             return response.choices[0].message.content
         except Exception as e:
-            raise Exception(f"Local LLM failed. Ensure Ollama is running at {OLLAMA_BASE_URL}. Original error: {str(e)}")
+            raise Exception(f"Local LLM failed. Ensure Ollama is running at {OLLAMA_BASE_URL}. Original error: {e!s}") from e
 
     # Gemini (Google - hosted, cheap flash-lite models)
     if provider == "gemini":
-        from providers.gemini_provider import GeminiProvider
         from providers.base import GenerationRequest
+        from providers.gemini_provider import GeminiProvider
         from providers.retry import RetryPolicy
 
-        provider = GeminiProvider()
+        gemini = GeminiProvider()
         # Demand spikes ("503 ... high demand") are common on the free tier;
         # bounded backoff retries them instead of failing the whole run.
         # max_retries=2 + rate_limit_retries=1 caps the worst case so one bad
@@ -211,7 +211,7 @@ async def generate_response(prompt_or_messages) -> str:
         retry = RetryPolicy(max_retries=2, rate_limit_retries=1)
 
         async def _gemini_call() -> str:
-            response = await provider.generate(GenerationRequest(
+            response = await gemini.generate(GenerationRequest(
                 messages=messages,
                 model=GEMINI_MODEL,
                 temperature=0.2,
@@ -222,7 +222,7 @@ async def generate_response(prompt_or_messages) -> str:
         try:
             return await retry.execute_with_retry(_gemini_call)
         except Exception as e:
-            raise Exception(f"Gemini API error: {str(e)}")  # same error surface as before
+            raise Exception(f"Gemini API error: {e!s}") from e  # same error surface as before
 
     # OpenRouter (default): one key, many models; per-run tier picks free or premium
     if provider == "openrouter":
@@ -248,16 +248,17 @@ async def generate_response(prompt_or_messages) -> str:
             except ProviderError:
                 raise
             except Exception as e:
-                raise classify_error(e)  # normalize so retryability applies
+                raise classify_error(e) from e  # normalize so retryability applies
 
         try:
             return await retry.execute_with_retry(_openrouter_call)
         except Exception as e:
-            raise Exception(f"OpenRouter API error: {str(e)}")  # same error surface as before
+            raise Exception(f"OpenRouter API error: {e!s}") from e  # same error surface as before
 
     # DeepSeek: OpenAI-compatible API, cheap coding models
     if provider == "deepseek":
         from openai import AsyncOpenAI
+
         from providers.errors import ProviderError, classify_error
         from providers.retry import RetryPolicy
 
@@ -272,24 +273,24 @@ async def generate_response(prompt_or_messages) -> str:
                 client = AsyncOpenAI(api_key=api_key, base_url=DEEPSEEK_BASE_URL)
                 response = await client.chat.completions.create(
                     model=DEEPSEEK_MODEL,
-                    messages=messages,
+                    messages=messages,  # type: ignore[arg-type]
                     temperature=0.2,
                     max_tokens=4096
                 )
-                return response.choices[0].message.content
+                return response.choices[0].message.content or ""
             except ProviderError:
                 raise
             except Exception as e:
-                raise classify_error(e)  # normalize so retryability applies
+                raise classify_error(e) from e  # normalize so retryability applies
 
         try:
             return await retry.execute_with_retry(_deepseek_call)
         except Exception as e:
-            raise Exception(f"DeepSeek API error: {str(e)}")
+            raise Exception(f"DeepSeek API error: {e!s}") from e
 
     # Groq Key Failover Logic
     last_error = "Unknown error"
-    
+
     for _ in range(max(1, len(API_KEYS))):
         try:
             client, _ = get_async_client()
@@ -305,6 +306,6 @@ async def generate_response(prompt_or_messages) -> str:
             print(f"API Attempt failed: {last_error}")
             if "invalid_api_key" in last_error.lower() or "401" in last_error or "organization_restricted" in last_error.lower() or "rate_limit" in last_error.lower() or "connection" in last_error.lower():
                 continue
-            raise Exception(f"Groq API Error: {last_error}")
-            
+            raise Exception(f"Groq API Error: {last_error}") from e
+
     raise Exception(f"Groq API Error: {last_error}")

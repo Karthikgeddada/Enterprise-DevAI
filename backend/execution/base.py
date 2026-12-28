@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import List, Optional, Dict, Any
+from typing import Any
 
 
 @dataclass
@@ -8,12 +8,12 @@ class ValidationResult:
     """Result of a validation check."""
     level: str  # 'static' or 'isolated'
     passed: bool
-    checks: List[Dict[str, Any]] = field(default_factory=list)
-    errors: List[str] = field(default_factory=list)
-    warnings: List[str] = field(default_factory=list)
+    checks: list[dict[str, Any]] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
     summary: str = ""
 
-    def add_check(self, name: str, passed: bool, message: str = "", details: Optional[Dict] = None):
+    def add_check(self, name: str, passed: bool, message: str = "", details: dict | None = None):
         self.checks.append({
             'name': name, 'passed': passed, 'message': message, 'details': details or {}
         })
@@ -33,7 +33,7 @@ class BaseValidator(ABC):
         pass
 
     @abstractmethod
-    def validate(self, project_id: str, files: List[Dict[str, str]]) -> ValidationResult:
+    def validate(self, project_id: str, files: list[dict[str, str]]) -> ValidationResult:
         """Validate files and return a result."""
         pass
 
@@ -47,6 +47,6 @@ class BaseExecutor(ABC):
         pass
 
     @abstractmethod
-    def execute(self, project_dir: str, command: str, timeout: int = 30) -> Dict[str, Any]:
+    def execute(self, project_dir: str, command: str, timeout: int = 30) -> dict[str, Any]:
         """Execute a command in an isolated environment."""
         pass

@@ -1,8 +1,9 @@
 import asyncio
 import random
-import time
-from typing import Optional, Callable, Awaitable, TypeVar, Any
-from providers.errors import ProviderError, ErrorCategory
+from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
+
+from providers.errors import ErrorCategory, ProviderError
 
 T = TypeVar('T')
 
@@ -19,7 +20,7 @@ class RetryPolicy:
         base_delay: float = 1.0,
         max_delay: float = 30.0,
         jitter_factor: float = 0.25,
-        rate_limit_retries: Optional[int] = None,
+        rate_limit_retries: int | None = None,
     ):
         self.max_retries = max_retries
         self.base_delay = base_delay
@@ -54,14 +55,14 @@ class RetryPolicy:
     async def execute_with_retry(
         self,
         operation: Callable[[], Awaitable[T]],
-        on_retry: Optional[Callable[[ProviderError, int, float], Any]] = None,
+        on_retry: Callable[[ProviderError, int, float], Any] | None = None,
     ) -> T:
         """
         Execute an async operation with retry logic.
-        
+
         on_retry is called before each retry with (error, attempt, delay).
         """
-        last_error: Optional[ProviderError] = None
+        last_error: ProviderError | None = None
 
         for attempt in range(self.max_retries + 1):
             try:
@@ -77,7 +78,7 @@ class RetryPolicy:
                 last_error = error
 
                 if not self.should_retry(error, attempt):
-                    raise error
+                    raise error from e
 
                 delay = self.get_delay(error, attempt)
                 if on_retry:

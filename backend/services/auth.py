@@ -23,19 +23,20 @@ import os
 import time
 import urllib.request
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any
 
 import jwt
 from fastapi import HTTPException, Request
+
 
 @dataclass(frozen=True)
 class User:
     """Authenticated requester. `user_id` is the Supabase auth.users uuid (sub claim)."""
     user_id: str
-    email: Optional[str] = None
+    email: str | None = None
 
 _JWKS_CACHE_TTL = 3600  # Supabase JWKS rotates; 1h is the documented safe window
-_jwks_cache: Dict[str, Dict[str, Any]] = {}
+_jwks_cache: dict[str, dict[str, Any]] = {}
 
 
 def auth_mode() -> str:
@@ -50,14 +51,14 @@ def _reset_caches() -> None:
     _jwks_cache.clear()
 
 
-def _fetch_jwks(url: str) -> Dict[str, Any]:
+def _fetch_jwks(url: str) -> dict[str, Any]:
     """Fetch + cache the signing keys; returns {} on failure (caller 401s)."""
     now = time.time()
     cached = _jwks_cache.get(url)
     if cached and now - cached["fetched"] < _JWKS_CACHE_TTL:
         return cached
     try:
-        with urllib.request.urlopen(url, timeout=5) as resp:  # noqa: ASYNC210 - sync, cached
+        with urllib.request.urlopen(url, timeout=5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         keys = data.get("keys", [])
     except Exception:
@@ -80,7 +81,7 @@ def verify_token(token: str) -> User:
             jwks = _fetch_jwks(jwks_url)
             header = jwt.get_unverified_header(token)
             kid = header.get("kid")
-            key = None
+            key: Any = None
             for k in jwks.get("keys", []):
                 if k.get("kid") == kid:
                     key = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(k))
@@ -95,7 +96,7 @@ def verify_token(token: str) -> User:
     except HTTPException:
         raise
     except Exception:
-        raise HTTPException(status_code=401, detail="Invalid or expired session. Please sign in again.")
+        raise HTTPException(status_code=401, detail="Invalid or expired session. Please sign in again.") from None
 
     if claims.get("role") not in ("authenticated", None):
         # 'anon' service keys are signed with the same secret but must not
@@ -115,7 +116,7 @@ def _extract_token(request: Request) -> str:
     return (request.cookies.get("access_token") or "").strip()
 
 
-def get_user(request: Request) -> Optional[User]:
+def get_user(request: Request) -> User | None:
     """FastAPI dependency: the authenticated user, or None when anonymous.
 
     - OPEN mode: returns None (anonymous) unless a valid token happens to be

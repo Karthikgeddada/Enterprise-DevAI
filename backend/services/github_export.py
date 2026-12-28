@@ -10,7 +10,8 @@ within GitHub's rate limits and keeps the export dependency-free on git
 binaries (Render's slim images don't ship git).
 """
 import re
-from typing import Any, Dict, List
+from datetime import UTC
+from typing import Any
 
 
 def sanitize_repo_name(name: str) -> str:
@@ -23,11 +24,11 @@ def sanitize_repo_name(name: str) -> str:
 
 
 def push_project_to_github(
-    files: List[Dict[str, str]],
+    files: list[dict[str, str]],
     repo_name: str,
     token: str,
     description: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Create a public repo and push every file. Returns repo info.
 
     Raises github.GithubException subclasses on any failure; the caller
@@ -57,6 +58,7 @@ def push_project_to_github(
                 name = f"{base}-{attempt + 2}"
                 continue
             raise
+    assert repo is not None  # the loop either breaks with a repo or raises
 
     for f in files:
         repo.create_file(
@@ -70,12 +72,12 @@ def push_project_to_github(
 
 
 def open_pull_request(
-    files: List[Dict[str, str]],
+    files: list[dict[str, str]],
     repo_full_name: str,
     token: str,
     pr_title: str = "",
     pr_body: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Open a pull request with the run's files on an EXISTING repo.
 
     Creates branch devteam-ai/<timestamp> from the repo's default branch,
@@ -84,7 +86,7 @@ def open_pull_request(
     empty repo) — the route maps those to HTTP 400; GithubException
     propagates for auth/permission failures (mapped to 401/502).
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from github import Github, GithubException
 
@@ -93,11 +95,13 @@ def open_pull_request(
         repo = g.get_repo(repo_full_name)
     except GithubException as e:
         if e.status == 404:
-            raise ValueError(f"Repo '{repo_full_name}' not found (check the owner/name and the token's access).")
+            raise ValueError(
+                f"Repo '{repo_full_name}' not found (check the owner/name and the token's access)."
+            ) from e
         raise
 
     base_branch = repo.default_branch or "main"
-    branch = f"devteam-ai/{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
+    branch = f"devteam-ai/{datetime.now(UTC):%Y%m%d-%H%M%S}"
 
     # Branch from the head of the default branch. An empty repo (no commits
     # yet) has no refs — a PR is meaningless there, so fail with guidance.
@@ -107,7 +111,7 @@ def open_pull_request(
         if e.status == 404:
             raise ValueError(
                 f"'{repo_full_name}' has no commits yet — push it as a new repo instead of a PR."
-            )
+            ) from e
         raise
     repo.create_git_ref(ref=f"refs/heads/{branch}", sha=base_sha)
 

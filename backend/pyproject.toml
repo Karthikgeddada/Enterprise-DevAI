@@ -1,0 +1,56 @@
+# Lint + type-check config for the backend. Run from backend/:
+#   ruff check .            (lint)
+#   ruff format --check .   (format - not enforced yet, migration planned)
+#   mypy .                  (typecheck)
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = ["frontend"]
+
+[tool.ruff.lint]
+select = [
+  "E",   # pycodestyle errors
+  "W",   # pycodestyle warnings
+  "F",   # pyflakes (real bugs: unused imports/vars, redefinitions)
+  "I",   # import order
+  "B",   # bugbear (likely bugs)
+  "UP",  # pyupgrade (modern syntax for py312)
+  "C4",  # comprehension simplification
+  "SIM", # code simplification
+  "RUF", # ruff-specific
+]
+ignore = [
+  "EXE002",  # workspace checkouts carry +x; git records 100644 - not a repo issue
+  "B008",    # FastAPI's Depends() in parameter defaults is the framework idiom
+  "BLE001",  # the app contract is "never crash the pipeline" - broad excepts are deliberate and narrowed where it matters
+  "S110",    # ditto for silent except blocks guarding best-effort side effects
+  "RUF012",  # mutable class defaults: known debt, none are shared across threads in a harmful way
+  "E501",    # line length: enforced by the formatter when adopted, not lint
+  "SIM108",  # ternary rewrites often hurt readability
+  "SIM117",  # nested with blocks are clearer than combined ones here
+  "RUF001",  # unicode punctuation in comments/strings (e.g. the · in feed details) is intentional
+  "RUF002",
+  "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011", "SIM105"]  # assert-False / try-except-pass patterns in tests
+
+[tool.ruff.lint.isort]
+known-first-party = ["services", "agents", "providers", "routes", "config", "security", "execution", "utils", "migrations", "app", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+# Incremental adoption: check the packages, not strictness yet. Tests are
+# excluded until annotations land (Phase 2 continues).
+files = ["app", "services", "routes", "providers", "agents", "security", "execution", "utils", "config", "migrations"]
+exclude = "tests"
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+check_untyped_defs = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

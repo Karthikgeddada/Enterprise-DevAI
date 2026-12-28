@@ -9,8 +9,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import routes.api as api
-from services import run_store
 from services import generation_service as gs
+from services import run_store
 
 
 @pytest.fixture()

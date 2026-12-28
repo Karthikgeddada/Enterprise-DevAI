@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 import routes.api as api
 from services import run_store
-from services.observability import compute_stats, _classify_failure
+from services.observability import _classify_failure, compute_stats
 
 
 @pytest.fixture()

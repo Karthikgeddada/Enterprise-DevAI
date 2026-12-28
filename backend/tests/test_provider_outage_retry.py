@@ -10,7 +10,6 @@ import pytest
 from config import llm_config
 from providers.errors import ErrorCategory, ProviderError, classify_error
 
-
 # The exact error surface the live run logged.
 LIVE_503 = (
     "503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is "

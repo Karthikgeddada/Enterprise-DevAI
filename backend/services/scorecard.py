@@ -6,7 +6,7 @@ extra is tracked at generation time.
 """
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 # Both engines log self-heal events identically ("retrying (attempt 2/3)...").
 _RETRY_RE = re.compile(r"retrying \(attempt", re.IGNORECASE)
@@ -16,13 +16,13 @@ def _lines(content: Any) -> int:
     return len(str(content or "").split("\n"))
 
 
-def compute_scorecard(run: Dict[str, Any]) -> Dict[str, Any]:
+def compute_scorecard(run: dict[str, Any]) -> dict[str, Any]:
     """Return the scorecard dict for a run dict (live or rehydrated)."""
-    files: List[Dict[str, Any]] = run.get("files", []) or []
-    logs = "\n".join(str(l) for l in (run.get("logs") or []))
+    files: list[dict[str, Any]] = run.get("files", []) or []
+    logs = "\n".join(str(line) for line in (run.get("logs") or []))
 
     total_lines = 0
-    languages: Dict[str, Dict[str, int]] = {}
+    languages: dict[str, dict[str, int]] = {}
     for f in files:
         path = str(f.get("path", ""))
         ext = (os.path.splitext(path)[1] or ".txt").lstrip(".").lower()
@@ -44,7 +44,7 @@ def compute_scorecard(run: Dict[str, Any]) -> Dict[str, Any]:
 
     started = run.get("started_at")
     completed = run.get("completed_at")
-    duration: Optional[float] = (
+    duration: float | None = (
         round(completed - started, 1)
         if isinstance(started, (int, float)) and isinstance(completed, (int, float))
         else None

@@ -1,9 +1,9 @@
 import os
-from typing import List, Optional, AsyncIterator
+from collections.abc import AsyncIterator
 
-from providers.base import BaseProvider, GenerationRequest, GenerationResponse, ModelInfo
-from providers.errors import ProviderError, ErrorCategory, classify_error
+from providers.base import GenerationRequest, GenerationResponse, ModelInfo
 from providers.deepseek_provider import OpenAICompatibleProvider
+from providers.errors import ErrorCategory, ProviderError
 
 
 class OllamaProvider(OpenAICompatibleProvider):
@@ -46,7 +46,7 @@ class OllamaProvider(OpenAICompatibleProvider):
                 f"Ollama request failed. Ensure Ollama is running at {self._base_url}. Error: {e}",
                 ErrorCategory.PROVIDER_OUTAGE,
                 retryable=False,
-            )
+            ) from e
 
     async def stream_generate(self, request: GenerationRequest) -> AsyncIterator[str]:
         try:
@@ -59,4 +59,4 @@ class OllamaProvider(OpenAICompatibleProvider):
                 f"Ollama stream failed. Ensure Ollama is running at {self._base_url}. Error: {e}",
                 ErrorCategory.PROVIDER_OUTAGE,
                 retryable=False,
-            )
+            ) from e

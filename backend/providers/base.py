@@ -1,21 +1,20 @@
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import List, Dict, Any, Optional, AsyncIterator
-
-from providers.errors import ProviderError, ErrorCategory
+from typing import Any
 
 
 @dataclass
 class GenerationRequest:
     """Standardized request to a provider."""
-    messages: List[Dict[str, str]]
+    messages: list[dict[str, str]]
     model: str
     temperature: float = 0.2
     max_tokens: int = 4096
     timeout: float = 120.0
     stream: bool = False
-    response_format: Optional[Dict[str, Any]] = None  # e.g. {"type": "json_object"}
-    system_prompt: Optional[str] = None
+    response_format: dict[str, Any] | None = None  # e.g. {"type": "json_object"}
+    system_prompt: str | None = None
 
 
 @dataclass
@@ -24,8 +23,8 @@ class GenerationResponse:
     content: str
     model: str
     provider: str
-    usage: Optional[Dict[str, int]] = None  # {"prompt_tokens": N, "completion_tokens": M, "total_tokens": K}
-    finish_reason: Optional[str] = None
+    usage: dict[str, int] | None = None  # {"prompt_tokens": N, "completion_tokens": M, "total_tokens": K}
+    finish_reason: str | None = None
     raw: Any = None
 
 
@@ -48,7 +47,7 @@ class ProviderInfo:
     """Metadata about a provider."""
     name: str
     display_name: str
-    models: List[ModelInfo] = field(default_factory=list)
+    models: list[ModelInfo] = field(default_factory=list)
     available: bool = False
     requires_api_key: bool = True
 
@@ -74,7 +73,7 @@ class BaseProvider(ABC):
         pass
 
     @abstractmethod
-    def get_models(self) -> List[ModelInfo]:
+    def get_models(self) -> list[ModelInfo]:
         """Return list of models offered by this provider."""
         pass
 
@@ -84,7 +83,9 @@ class BaseProvider(ABC):
         pass
 
     @abstractmethod
-    async def stream_generate(self, request: GenerationRequest) -> AsyncIterator[str]:
+    # Declared WITHOUT `async`: implementers are async generators
+    # (async def ... yield), which only satisfies a non-async supertype.
+    def stream_generate(self, request: GenerationRequest) -> AsyncIterator[str]:
         """Stream response tokens. Yields content chunks."""
         pass
 

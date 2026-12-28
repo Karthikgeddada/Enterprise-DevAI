@@ -50,7 +50,6 @@ class TestPreBuildGate:
     def _patch(self, monkeypatch, used, limit=50, llm_provider="openrouter"):
         monkeypatch.setattr(quota, "_fetch_key_info", lambda: _key_data(used, limit))
         monkeypatch.setattr(quota, "current_quota", quota.current_quota)
-        import os
         monkeypatch.setenv("OPENROUTER_API_KEY", "k")
         return quota.check_before_build("openrouter", llm_provider)
 

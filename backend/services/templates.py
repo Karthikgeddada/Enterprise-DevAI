@@ -4,9 +4,8 @@ Each entry fills the prompt textarea when clicked; the pipeline treats
 them exactly like hand-typed prompts. Keep prompts short and specific —
 they must produce a small, complete project on free-tier models.
 """
-from typing import List, Dict
 
-PROJECT_TEMPLATES: List[Dict[str, str]] = [
+PROJECT_TEMPLATES: list[dict[str, str]] = [
     {
         "id": "todo",
         "icon": "✅",
@@ -71,5 +70,5 @@ PROJECT_TEMPLATES: List[Dict[str, str]] = [
 ]
 
 
-def get_templates() -> List[Dict[str, str]]:
+def get_templates() -> list[dict[str, str]]:
     return PROJECT_TEMPLATES

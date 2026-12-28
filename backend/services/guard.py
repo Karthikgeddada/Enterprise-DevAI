@@ -21,7 +21,6 @@ RATE_LIMIT_WINDOW (default 600 seconds).
 import os
 import time
 from collections import deque
-from typing import Optional
 
 from fastapi import Depends, HTTPException, Request
 
@@ -79,7 +78,7 @@ def client_ip(request: Request) -> str:
 _rate_buckets: dict = {}
 
 
-def _limit_key(request: Request, user: Optional[User]) -> str:
+def _limit_key(request: Request, user: User | None) -> str:
     # Signed-in users are limited as a person, not as an IP shared with a
     # campus NAT; anonymous callers fall back to the real client IP.
     if user:
@@ -87,7 +86,7 @@ def _limit_key(request: Request, user: Optional[User]) -> str:
     return f"ip:{client_ip(request)}"
 
 
-def rate_limit(request: Request, user: Optional[User] = None) -> None:
+def rate_limit(request: Request, user: User | None = None) -> None:
     if user is None:
         # Direct calls (not via FastAPI's Depends) still resolve the user.
         user = get_user(request)
@@ -110,6 +109,6 @@ def reset_rate_limiter() -> None:
     _rate_buckets.clear()
 
 
-def rate_limit_dep(request: Request, user: Optional[User] = Depends(get_user)) -> None:
+def rate_limit_dep(request: Request, user: User | None = Depends(get_user)) -> None:
     """FastAPI dependency form of rate_limit (Depends-injected user)."""
     rate_limit(request, user)

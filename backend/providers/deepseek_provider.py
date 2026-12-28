@@ -1,8 +1,8 @@
 import os
-from typing import List, Optional, AsyncIterator
+from collections.abc import AsyncIterator
 
 from providers.base import BaseProvider, GenerationRequest, GenerationResponse, ModelInfo
-from providers.errors import ProviderError, ErrorCategory, classify_error
+from providers.errors import ErrorCategory, ProviderError, classify_error
 
 
 class OpenAICompatibleProvider(BaseProvider):
@@ -16,7 +16,7 @@ class OpenAICompatibleProvider(BaseProvider):
     _api_key_env = "API_KEY"
     _base_url = ""
     _default_model = ""
-    _models: List[ModelInfo] = []
+    _models: list[ModelInfo] = []
 
     @property
     def name(self) -> str:
@@ -26,17 +26,17 @@ class OpenAICompatibleProvider(BaseProvider):
     def display_name(self) -> str:
         return self._display_name
 
-    def __init__(self, api_key: Optional[str] = None, default_model: Optional[str] = None):
+    def __init__(self, api_key: str | None = None, default_model: str | None = None):
         self._api_key = api_key or self._get_api_key()
         self._model = default_model or self._default_model
 
-    def _get_api_key(self) -> Optional[str]:
+    def _get_api_key(self) -> str | None:
         return os.getenv(self._api_key_env)
 
     def is_available(self) -> bool:
         return bool(self._api_key) or not self._requires_key
 
-    def get_models(self) -> List[ModelInfo]:
+    def get_models(self) -> list[ModelInfo]:
         return list(self._models)
 
     _requires_key: bool = True
@@ -56,7 +56,7 @@ class OpenAICompatibleProvider(BaseProvider):
             client = self._get_client()
             messages = list(request.messages)
             if request.system_prompt:
-                messages = [{"role": "system", "content": request.system_prompt}] + messages
+                messages = [{"role": "system", "content": request.system_prompt}, *messages]
 
             kwargs = {
                 "model": request.model or self._model,
@@ -87,7 +87,7 @@ class OpenAICompatibleProvider(BaseProvider):
         except ProviderError:
             raise
         except Exception as e:
-            raise classify_error(e)
+            raise classify_error(e) from e
 
     async def stream_generate(self, request: GenerationRequest) -> AsyncIterator[str]:
         if not self.is_available():
@@ -100,7 +100,7 @@ class OpenAICompatibleProvider(BaseProvider):
             client = self._get_client()
             messages = list(request.messages)
             if request.system_prompt:
-                messages = [{"role": "system", "content": request.system_prompt}] + messages
+                messages = [{"role": "system", "content": request.system_prompt}, *messages]
 
             kwargs = {
                 "model": request.model or self._model,
@@ -117,7 +117,7 @@ class OpenAICompatibleProvider(BaseProvider):
         except ProviderError:
             raise
         except Exception as e:
-            raise classify_error(e)
+            raise classify_error(e) from e
 
 
 class DeepSeekProvider(OpenAICompatibleProvider):

@@ -1,12 +1,11 @@
 import re
-from typing import List, Optional
 
 from config.llm_config import generate_response
 
 _MERMAID_RE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
-def extract_mermaid_diagram(text: str) -> Optional[str]:
+def extract_mermaid_diagram(text: str) -> str | None:
     """Return the first ```mermaid fenced block from architect output."""
     if not text:
         return None
@@ -17,7 +16,7 @@ def extract_mermaid_diagram(text: str) -> Optional[str]:
     return diagram or None
 
 
-def architecture_files(text: str) -> List[dict]:
+def architecture_files(text: str) -> list[dict]:
     """Run files for the architecture stage: the full design doc plus the
     Mermaid diagram as a standalone .mmd the frontend renders live.
 

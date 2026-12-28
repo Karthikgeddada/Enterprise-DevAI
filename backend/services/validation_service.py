@@ -1,7 +1,8 @@
-from typing import List, Dict, Any
+from typing import Any
+
 from execution.base import ValidationResult
-from execution.static_validator import StaticValidator
 from execution.isolated_executor import IsolatedExecutor
+from execution.static_validator import StaticValidator
 
 
 class ValidationService:
@@ -11,11 +12,11 @@ class ValidationService:
         self.static_validator = StaticValidator()
         self.isolated_executor = IsolatedExecutor()
 
-    def run_static_validation(self, project_id: str, files: List[Dict[str, str]]) -> ValidationResult:
+    def run_static_validation(self, project_id: str, files: list[dict[str, str]]) -> ValidationResult:
         """Run Level A static validation."""
         return self.static_validator.validate(project_id, files)
 
-    def run_isolated_execution(self, project_dir: str, command: str) -> Dict[str, Any]:
+    def run_isolated_execution(self, project_dir: str, command: str) -> dict[str, Any]:
         """Run Level B isolated execution if available."""
         if not self.isolated_executor.is_available:
             return {
@@ -28,7 +29,7 @@ class ValidationService:
     def is_execution_available(self) -> bool:
         return self.isolated_executor.is_available
 
-    def validate_files(self, project_id: str, files: List[Dict[str, str]]) -> Dict[str, Any]:
+    def validate_files(self, project_id: str, files: list[dict[str, str]]) -> dict[str, Any]:
         """Run all available validation and return a summary."""
         result = self.run_static_validation(project_id, files)
         return {

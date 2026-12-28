@@ -1,11 +1,10 @@
-import pytest
 import asyncio
 import os
-import tempfile
-from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from providers.base import BaseProvider, GenerationRequest, GenerationResponse, ModelInfo
-from providers.errors import ProviderError, ErrorCategory, classify_error
+from providers.errors import ErrorCategory, ProviderError
 from providers.retry import RetryPolicy
 
 
@@ -113,8 +112,8 @@ class TestProviderWithRetry:
         assert exc_info.value.category == ErrorCategory.RATE_LIMIT
 
     def test_non_retryable_error_not_retried(self):
-        p = MockProvider()
-        req = GenerationRequest(messages=[{"role": "user", "content": "test"}], model="mock-model")
+        MockProvider()
+        GenerationRequest(messages=[{"role": "user", "content": "test"}], model="mock-model")
         retry = RetryPolicy(max_retries=3, base_delay=0.01)
         call_count = 0
 
@@ -190,8 +189,8 @@ class TestGroqRegistryIntegration:
         assert not p.is_available()
 
     def test_groq_default_model_matches_config(self):
-        from providers.groq_provider import GroqProvider
         from config import llm_config
+        from providers.groq_provider import GroqProvider
         p = GroqProvider()
         # llm_config routes 'groq' runs to DEFAULT_MODEL; the adapter must
         # use the same model as its registry default.

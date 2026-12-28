@@ -60,7 +60,7 @@ def test_sanitize_accepts_clean_edits():
 def test_sanitize_rejects_bad_shape():
     with pytest.raises(ValueError, match="list"):
         gs._sanitize_edited_files("not-a-list")
-    with pytest.raises(ValueError, match="path.*content"):
+    with pytest.raises(ValueError, match=r"path.*content"):
         gs._sanitize_edited_files([{"path": "a.py"}])
     with pytest.raises(ValueError, match="object"):
         gs._sanitize_edited_files(["a.py"])

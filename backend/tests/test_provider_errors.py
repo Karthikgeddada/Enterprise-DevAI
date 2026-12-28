@@ -1,5 +1,4 @@
-import pytest
-from providers.errors import classify_error, ProviderError, ErrorCategory
+from providers.errors import ErrorCategory, classify_error
 
 
 class TestProviderErrors:

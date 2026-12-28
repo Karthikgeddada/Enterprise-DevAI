@@ -8,9 +8,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import routes.api as api
-from services import generation_service as gs
+from agents.coder_agent import coder_agent
 from config import llm_config
-from config.llm_config import provider_choices, set_run_provider, get_run_provider
+from config.llm_config import (
+    get_run_provider,
+    provider_choices,
+    set_run_model_tier,
+    set_run_provider,
+)
+from providers.base import GenerationResponse, ModelInfo
+from services import generation_service as gs
 
 
 class _Resp:
@@ -249,9 +256,6 @@ def _run_openrouter_tier(monkeypatch, tier, captured):
 # The coder used to bypass the per-run provider ContextVar and use the
 # registry default directly, so one run could mix providers/models across
 # stages. These tests pin the parity contract.
-from agents.coder_agent import coder_agent
-from config.llm_config import set_run_model_tier
-from providers.base import GenerationResponse, ModelInfo
 
 _VALID_CODER_JSON = (
     '{"files": [{"path": "app.py", "content": "print(1)", "action": "create"}]}'

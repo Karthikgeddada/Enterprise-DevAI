@@ -1,5 +1,4 @@
 import os
-from typing import List, Optional
 
 from providers.base import ModelInfo
 from providers.deepseek_provider import OpenAICompatibleProvider

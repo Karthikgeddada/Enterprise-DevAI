@@ -271,7 +271,7 @@ def test_open_pull_request_creates_branch_files_and_pr(monkeypatch):
     assert ref.startswith("refs/heads/devteam-ai/") and sha == "base-sha"
     assert [p for p, _, _ in repo.files] == ["main.py", "README.md"]
     assert all(branch.startswith("devteam-ai/") for _, _, branch in repo.files)
-    title, body, head, base = repo.prs[0]
+    title, _body, head, base = repo.prs[0]
     assert title == "DevTeam AI: demo"
     assert head.startswith("devteam-ai/")
     assert base == "main"

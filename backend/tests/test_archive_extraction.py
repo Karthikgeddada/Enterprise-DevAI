@@ -1,9 +1,11 @@
-import pytest
-import tempfile
-import os
-import zipfile
 import io
-from security.path_validator import safe_extract_zip, safe_create_project_zip, PathValidationError
+import os
+import tempfile
+import zipfile
+
+import pytest
+
+from security.path_validator import PathValidationError, safe_create_project_zip, safe_extract_zip
 
 
 class TestArchiveExtraction:

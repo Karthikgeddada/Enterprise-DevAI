@@ -4,11 +4,9 @@ Everything is computed from SQLite on demand — no counters to keep in
 sync, no new infrastructure. The scale here (hundreds of runs, not
 millions) makes a full scan cheap, and it stays correct across restarts.
 """
-import json
 import os
 import re
-import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from services import run_store
 
@@ -23,7 +21,7 @@ _CAUSE_PATTERNS = [
 ]
 
 
-def _classify_failure(logs: List[str]) -> str:
+def _classify_failure(logs: list[str]) -> str:
     for line in reversed(logs):
         if "FAILED:" in line:
             low = line.lower()
@@ -34,22 +32,22 @@ def _classify_failure(logs: List[str]) -> str:
     return "unknown"
 
 
-def compute_stats(limit: int = 500, user_id: Optional[str] = None) -> Dict[str, Any]:
+def compute_stats(limit: int = 500, user_id: str | None = None) -> dict[str, Any]:
     """Aggregate run stats; never raises (empty stats on any DB issue).
     Scoped to a user's runs (+ legacy ownerless) when user_id is given."""
     try:
         rows = _fetch_runs(limit, user_id)
-    except Exception:  # noqa: BLE001 - observability must never break the app
+    except Exception:
         return {"runs": {}, "error": "stats unavailable"}
 
     total = len(rows)
-    by_status: Dict[str, int] = {}
-    durations: List[float] = []
-    file_counts: List[int] = []
-    line_counts: List[int] = []
+    by_status: dict[str, int] = {}
+    durations: list[float] = []
+    file_counts: list[int] = []
+    line_counts: list[int] = []
     self_heals = 0
-    causes: Dict[str, int] = {}
-    languages: Dict[str, Dict[str, int]] = {}
+    causes: dict[str, int] = {}
+    languages: dict[str, dict[str, int]] = {}
 
     for r in rows:
         status = r["status"]
@@ -77,7 +75,7 @@ def compute_stats(limit: int = 500, user_id: Optional[str] = None) -> Dict[str, 
             d["lines"] += n
         line_counts.append(lines)
 
-    def _avg(values: List[Any]) -> Any:
+    def _avg(values: list[Any]) -> Any:
         return round(sum(values) / len(values), 1) if values else None
 
     return {
@@ -98,6 +96,6 @@ def compute_stats(limit: int = 500, user_id: Optional[str] = None) -> Dict[str, 
     }
 
 
-def _fetch_runs(limit: int, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+def _fetch_runs(limit: int, user_id: str | None = None) -> list[dict[str, Any]]:
     """Raw run rows (logs/files decoded), backend-aware via run_store."""
     return run_store.fetch_stats_rows(limit, user_id)

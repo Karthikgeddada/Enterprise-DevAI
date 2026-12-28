@@ -1,6 +1,5 @@
 """Health must tell the truth about persistence, and failure causes must
 survive a restart (persisted with the run, rehydrated by /status)."""
-import asyncio
 
 import pytest
 from fastapi import FastAPI

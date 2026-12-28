@@ -1,12 +1,11 @@
-import json
 import time
-from typing import List, Dict, Any, Optional
+from typing import Any
 
 from config.llm_config import resolve_run_model, resolve_run_provider
 from providers.base import GenerationRequest
+from providers.errors import ErrorCategory, ProviderError
 from providers.registry import get_registry
 from providers.retry import RetryPolicy
-from providers.errors import classify_error, ProviderError, ErrorCategory
 from services import activity
 from utils.json_parser import parse_json_response
 
@@ -16,9 +15,9 @@ async def coder_agent(
     task_title: str,
     task_description: str,
     context: str,
-    provider_name: Optional[str] = None,
-    model: Optional[str] = None,
-) -> List[Dict[str, Any]]:
+    provider_name: str | None = None,
+    model: str | None = None,
+) -> list[dict[str, Any]]:
     """
     Generate targeted file changes for a single bounded task.
     Returns a list of file dicts: [{"path": "...", "content": "...", "action": "create"|"modify"}]
@@ -46,6 +45,11 @@ async def coder_agent(
         or resolve_run_model(provider.name)
         or registry.get_default_model(provider.name)
     )
+    if not selected_model:
+        raise ProviderError(
+            f"No model available for {provider.name}",
+            ErrorCategory.AUTH_ERROR, retryable=False,
+        )
 
     system_prompt = """You are a Code Generator Agent for an incremental AI coding workspace.
 Generate ONLY the files needed for this specific task. Do NOT regenerate unchanged files.
@@ -136,8 +140,3 @@ Current Project Context:
 
     return files
 
-
-# Legacy compatibility - keep the old signature working for existing code
-async def coder_agent_legacy(prompt: str, architecture: str) -> list:
-    """Legacy coder agent for backward compatibility."""
-    return await coder_agent(prompt, "Generate all code files", architecture)

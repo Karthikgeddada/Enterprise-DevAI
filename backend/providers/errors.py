@@ -1,6 +1,6 @@
-from enum import Enum
+import contextlib
 import re
-from typing import Optional
+from enum import Enum
 
 
 class ErrorCategory(Enum):
@@ -21,7 +21,7 @@ class ProviderError(Exception):
     """Base class for provider errors with category and retryability info."""
 
     def __init__(self, message: str, category: ErrorCategory, retryable: bool = False,
-                 retry_after: Optional[float] = None, status_code: Optional[int] = None):
+                 retry_after: float | None = None, status_code: int | None = None):
         super().__init__(message)
         self.category = category
         self.retryable = retryable
@@ -45,10 +45,8 @@ def classify_error(exc: Exception) -> ProviderError:
             r"\b([45]\d\d)\s+[A-Z_]+", str(exc)
         )
         if m:
-            try:
+            with contextlib.suppress(ValueError, TypeError):
                 status_code = int(m.group(1))
-            except (ValueError, TypeError):
-                pass
 
     # Authentication errors
     if status_code == 401 or 'invalid_api_key' in msg or 'unauthorized' in msg or 'invalid key' in msg or 'invalid api key' in msg:
@@ -60,10 +58,8 @@ def classify_error(exc: Exception) -> ProviderError:
         if hasattr(exc, 'headers') and exc.headers:
             ra = exc.headers.get('retry-after')
             if ra:
-                try:
+                with contextlib.suppress(ValueError, TypeError):
                     retry_after = float(ra)
-                except (ValueError, TypeError):
-                    pass
         return ProviderError(str(exc), ErrorCategory.RATE_LIMIT, retryable=True, retry_after=retry_after, status_code=status_code)
 
     # Quota exhausted (not transient). 402 = payment required — OpenRouter

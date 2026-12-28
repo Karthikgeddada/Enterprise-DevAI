@@ -6,7 +6,6 @@ Set OPENROUTER_API_KEY to enable. Optionally set OPENROUTER_MODEL to pick
 a specific model id from https://openrouter.ai/models.
 """
 import os
-from typing import List
 
 from providers.base import ModelInfo
 from providers.deepseek_provider import OpenAICompatibleProvider

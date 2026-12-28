@@ -1,5 +1,4 @@
 import os
-from typing import List, Optional
 
 from providers.base import ModelInfo
 from providers.deepseek_provider import OpenAICompatibleProvider
@@ -20,14 +19,14 @@ class GroqProvider(OpenAICompatibleProvider):
     _api_key_env = "GROQ_API_KEY"
     _base_url = "https://api.groq.com/openai/v1"
     _default_model = os.getenv("DEFAULT_MODEL", "llama-3.3-70b-versatile")
-    _models: List[ModelInfo] = [
+    _models: list[ModelInfo] = [
         ModelInfo(id="llama-3.3-70b-versatile", name="Llama 3.3 70B Versatile",
                   provider="groq", context_window=131072, supports_streaming=True,
                   supports_structured=False, max_output_tokens=8192),
     ]
     _requires_key = True
 
-    def _get_api_key(self) -> Optional[str]:
+    def _get_api_key(self) -> str | None:
         raw = os.getenv("GROQ_API_KEYS") or ""
         first = raw.split(",")[0].strip().strip('"').strip("'") if raw.strip() else None
         return first or os.getenv(self._api_key_env)

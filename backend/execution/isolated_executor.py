@@ -1,4 +1,4 @@
-from typing import Dict, Any
+from typing import Any
 
 from execution.base import BaseExecutor
 
@@ -25,7 +25,7 @@ class IsolatedExecutor(BaseExecutor):
         """Execution is disabled by default for security."""
         return False
 
-    def execute(self, project_dir: str, command: str, timeout: int = 30) -> Dict[str, Any]:
+    def execute(self, project_dir: str, command: str, timeout: int = 30) -> dict[str, Any]:
         """
         Execute is not available. Returns an error result.
         Do not execute arbitrary code in the application process.

@@ -1,9 +1,10 @@
 import os
 import re
-from typing import List, Optional, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 
 from providers.base import BaseProvider, GenerationRequest, GenerationResponse, ModelInfo
-from providers.errors import ProviderError, ErrorCategory, classify_error
+from providers.errors import ErrorCategory, ProviderError, classify_error
 
 
 class GeminiProvider(BaseProvider):
@@ -59,29 +60,29 @@ class GeminiProvider(BaseProvider):
     def display_name(self) -> str:
         return "Google Gemini"
 
-    def __init__(self, api_key: Optional[str] = None, default_model: Optional[str] = None):
+    def __init__(self, api_key: str | None = None, default_model: str | None = None):
         self._api_key = api_key or self._get_api_key()
         self._default_model = default_model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
-    def _get_api_key(self) -> Optional[str]:
+    def _get_api_key(self) -> str | None:
         return os.getenv("GEMINI_API_KEY")
 
     def is_available(self) -> bool:
         return bool(self._api_key)
 
-    def get_models(self) -> List[ModelInfo]:
+    def get_models(self) -> list[ModelInfo]:
         return self.DEFAULT_MODELS.copy()
 
     def _get_client(self):
         from google import genai
         return genai.Client(api_key=self._api_key)
 
-    def _recommended_model(self, err: Exception) -> Optional[str]:
+    def _recommended_model(self, err: Exception) -> str | None:
         """Google's 404s often name the replacement: '...use models/<id>...'"""
         m = re.search(r"use models/([\w.\-]+)", str(err))
         return m.group(1) if m else None
 
-    def _discover_model(self) -> Optional[str]:
+    def _discover_model(self) -> str | None:
         """Pick the cheapest available Gemini flash model via ListModels.
 
         Google retires/renames model aliases over time; this keeps the app
@@ -126,7 +127,7 @@ class GeminiProvider(BaseProvider):
                 else:
                     contents.append({"role": "user", "parts": [{"text": text}]})
 
-            config = {
+            config: dict[str, Any] = {
                 "temperature": request.temperature,
                 "max_output_tokens": request.max_tokens,
             }
@@ -145,12 +146,12 @@ class GeminiProvider(BaseProvider):
             except Exception as first_err:
                 first = classify_error(first_err)
                 if first.category != ErrorCategory.INVALID_MODEL:
-                    raise first
+                    raise first from first_err
                 # Configured model id is gone/renamed — prefer the replacement
                 # Google names in the error, else discover one from ListModels.
                 used_model = self._recommended_model(first_err) or self._discover_model() or self._default_model
                 if used_model == request.model:
-                    raise first
+                    raise first from first_err
                 response = await client.aio.models.generate_content(
                     model=used_model,
                     contents=contents,
@@ -177,7 +178,7 @@ class GeminiProvider(BaseProvider):
         except ProviderError:
             raise
         except Exception as e:
-            raise classify_error(e)
+            raise classify_error(e) from e
 
     async def stream_generate(self, request: GenerationRequest) -> AsyncIterator[str]:
         if not self.is_available():
@@ -200,7 +201,7 @@ class GeminiProvider(BaseProvider):
                 else:
                     contents.append({"role": "user", "parts": [{"text": text}]})
 
-            config = {
+            config: dict[str, Any] = {
                 "temperature": request.temperature,
                 "max_output_tokens": request.max_tokens,
             }
@@ -218,4 +219,4 @@ class GeminiProvider(BaseProvider):
         except ProviderError:
             raise
         except Exception as e:
-            raise classify_error(e)
+            raise classify_error(e) from e

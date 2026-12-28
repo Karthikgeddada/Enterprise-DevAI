@@ -12,7 +12,6 @@ from services import generation_service as gs
 from services import run_store
 from services.scorecard import compute_scorecard
 
-
 FILES = [
     {"path": "main.py", "content": "a\nb\nc"},
     {"path": "tests/test_main.py", "content": "x"},
@@ -49,7 +48,7 @@ def test_compute_scorecard_counts_and_languages():
     assert sc["languages"]["py"] == {"files": 2, "lines": 4}
     assert sc["languages"]["md"]["files"] == 2
     # sorted by lines, py first
-    assert list(sc["languages"])[0] == "py"
+    assert next(iter(sc["languages"])) == "py"
     assert sc["largest_file"] == {"path": "main.py", "lines": 3}
 
 

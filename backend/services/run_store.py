@@ -22,17 +22,18 @@ keeps running purely in memory - persistence must never take it down.
 
 Env: DATABASE_URL (postgres) or RUNS_DB (sqlite, default data/runs.db).
 """
+import contextlib
 import json
 import os
 import sqlite3
 import sys
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 _lock = threading.Lock()
 _broken = False  # set on first DB error; disables persistence for the process
-_last_error: Optional[str] = None  # most recent persistence error, for /api/health
+_last_error: str | None = None  # most recent persistence error, for /api/health
 _pg = None  # lazily imported psycopg2 module
 
 
@@ -71,15 +72,11 @@ def _pg_ensure_table(conn) -> None:
                )"""
         )
         # Migration for tables created before the activity column:
-        try:
+        with contextlib.suppress(Exception):  # column already exists
             cur.execute("ALTER TABLE runs ADD COLUMN activity TEXT")
-        except Exception:  # column already exists
-            pass
         for col in ("failure_cause", "failure_message", "user_id"):
-            try:
+            with contextlib.suppress(Exception):  # column already exists
                 cur.execute(f"ALTER TABLE runs ADD COLUMN {col} TEXT")
-            except Exception:  # column already exists
-                pass
     conn.commit()
 
 
@@ -103,10 +100,8 @@ def _connect() -> sqlite3.Connection:
     for col, typ in (("started_at", "REAL"), ("completed_at", "REAL"),
                      ("activity", "TEXT"), ("failure_cause", "TEXT"),
                      ("failure_message", "TEXT"), ("user_id", "TEXT")):
-        try:
+        with contextlib.suppress(sqlite3.OperationalError):  # column already exists
             conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
-        except sqlite3.OperationalError:
-            pass  # column already exists
     return conn
 
 
@@ -117,7 +112,7 @@ def _fail(e: Exception) -> None:
     print(f"[run_store] persistence disabled after DB error: {e}", file=sys.stderr)
 
 
-def last_error() -> Optional[str]:
+def last_error() -> str | None:
     """Most recent persistence error (None when the store is healthy)."""
     return _last_error
 
@@ -127,7 +122,7 @@ def db_backend() -> str:
     return _backend()
 
 
-def check_db() -> Dict[str, Any]:
+def check_db() -> dict[str, Any]:
     """Probe persistence so /api/health can say whether runs are actually
     being written. Never raises; a failure here does NOT disable persistence
     (only real save/load errors do)."""
@@ -149,22 +144,22 @@ def check_db() -> Dict[str, Any]:
                 finally:
                     conn.close()
         return {"backend": backend, "ok": True, "error": None}
-    except Exception as e:  # noqa: BLE001 - probe must never take the app down
+    except Exception as e:
         return {"backend": backend, "ok": False, "error": str(e)[:300]}
 
 
 def save(
     run_id: str,
     status: str,
-    logs: List[Any],
-    files: List[Dict[str, Any]],
+    logs: list[Any],
+    files: list[dict[str, Any]],
     prompt: str = "",
-    started_at: Optional[float] = None,
-    completed_at: Optional[float] = None,
-    activity: Optional[List[Dict[str, Any]]] = None,
-    failure_cause: Optional[str] = None,
-    failure_message: Optional[str] = None,
-    user_id: Optional[str] = None,
+    started_at: float | None = None,
+    completed_at: float | None = None,
+    activity: list[dict[str, Any]] | None = None,
+    failure_cause: str | None = None,
+    failure_message: str | None = None,
+    user_id: str | None = None,
 ) -> None:
     """Upsert a run snapshot. Never raises."""
     if _broken:
@@ -196,7 +191,7 @@ def save(
                             (
                                 run_id,
                                 status,
-                                json.dumps([str(l) for l in logs]),
+                                json.dumps([str(line) for line in logs]),
                                 json.dumps(files),
                                 prompt,
                                 time.time(),
@@ -235,7 +230,7 @@ def save(
                     (
                         run_id,
                         status,
-                        json.dumps([str(l) for l in logs]),
+                        json.dumps([str(line) for line in logs]),
                         json.dumps(files),
                         prompt,
                         time.time(),
@@ -250,11 +245,11 @@ def save(
                 conn.commit()
             finally:
                 conn.close()
-    except Exception as e:  # noqa: BLE001 - persistence must never break the app
+    except Exception as e:
         _fail(e)
 
 
-def load(run_id: str) -> Optional[Dict[str, Any]]:
+def load(run_id: str) -> dict[str, Any] | None:
     """Return {'status', 'logs', 'files', 'prompt'} for a run, or None."""
     if _broken:
         return None
@@ -303,12 +298,12 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
             "failure_message": row[8],
             "user_id": row[9],
         }
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _fail(e)
         return None
 
 
-def _owner_filter(user_id: Optional[str]) -> tuple:
+def _owner_filter(user_id: str | None) -> tuple:
     """WHERE fragment + params for run-visibility: a signed-in user sees
     their own runs plus legacy ownerless rows (user_id NULL); anonymous
     callers (auth not configured) see everything, as before."""
@@ -317,7 +312,7 @@ def _owner_filter(user_id: Optional[str]) -> tuple:
     return (" WHERE (user_id = ? OR user_id IS NULL)", [user_id])
 
 
-def list_runs(limit: int = 50, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+def list_runs(limit: int = 50, user_id: str | None = None) -> list[dict[str, Any]]:
     """Newest-first run summaries for the history dashboard. Never raises.
 
     Scoped to `user_id` when given (own + legacy ownerless runs).
@@ -366,12 +361,12 @@ def list_runs(limit: int = 50, user_id: Optional[str] = None) -> List[Dict[str, 
             }
             for r in rows
         ]
-    except Exception as e:  # noqa: BLE001 - the dashboard must never 500
+    except Exception as e:
         _fail(e)
         return []
 
 
-def fetch_stats_rows(limit: int = 500, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+def fetch_stats_rows(limit: int = 500, user_id: str | None = None) -> list[dict[str, Any]]:
     """Decoded run rows for observability, backend-correct SQL. Never raises.
     Scoped to a user's runs (+ legacy ownerless) when user_id is given."""
     if _broken:
@@ -414,7 +409,7 @@ def fetch_stats_rows(limit: int = 500, user_id: Optional[str] = None) -> List[Di
             }
             for r in rows
         ]
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         _fail(e)
         return []
 

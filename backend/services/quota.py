@@ -18,7 +18,7 @@ import json
 import os
 import threading
 import urllib.request
-from typing import Any, Dict, Optional
+from typing import Any
 
 _KEY_URL = "https://openrouter.ai/api/v1/key"
 _CACHE_TTL_SECONDS = 60.0
@@ -30,10 +30,10 @@ MIN_RUN_REQUESTS = 8
 WARN_REMAINING = 15
 
 _cache_lock = threading.Lock()
-_cache: Optional[Dict[str, Any]] = None  # {"fetched_at": float, "data": ...}
+_cache: dict[str, Any] | None = None  # {"fetched_at": float, "data": ...}
 
 
-def _fetch_key_info() -> Optional[Dict[str, Any]]:
+def _fetch_key_info() -> dict[str, Any] | None:
     """Call OpenRouter's key endpoint. Returns the parsed 'data' object or
     None on any failure (missing key, network error, bad JSON)."""
     key = (os.getenv("OPENROUTER_API_KEY") or "").strip()
@@ -47,11 +47,11 @@ def _fetch_key_info() -> Optional[Dict[str, Any]]:
         with urllib.request.urlopen(req, timeout=10) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         return payload.get("data") if isinstance(payload, dict) else None
-    except Exception:  # noqa: BLE001 — quota visibility must never break a build
+    except Exception:
         return None
 
 
-def current_quota(force: bool = False) -> Dict[str, Any]:
+def current_quota(force: bool = False) -> dict[str, Any]:
     """{'available': bool, 'used': int|None, 'limit': int|None,
     'remaining': int|None, 'reset_at': str|None} — counts only, no key.
 
@@ -68,7 +68,7 @@ def current_quota(force: bool = False) -> Dict[str, Any]:
             data = _fetch_key_info()
             _cache = {"fetched_at": now, "data": data}
 
-    result: Dict[str, Any] = {
+    result: dict[str, Any] = {
         "available": False, "used": None, "limit": None,
         "remaining": None, "reset_at": None,
     }
@@ -76,8 +76,8 @@ def current_quota(force: bool = False) -> Dict[str, Any]:
         return result
 
     counter = data.get("free_model_daily_requests")
-    used: Optional[int] = None
-    limit: Optional[int] = None
+    used: int | None = None
+    limit: int | None = None
     if isinstance(counter, dict):
         used = _as_int(counter.get("usage"))
         limit = _as_int(counter.get("limit"))
@@ -90,14 +90,14 @@ def current_quota(force: bool = False) -> Dict[str, Any]:
     result["used"] = used
     result["limit"] = limit
     result["remaining"] = (limit - used) if limit is not None else None
-    tomorrow = _dt.datetime.now(_dt.timezone.utc).replace(
+    tomorrow = _dt.datetime.now(_dt.UTC).replace(
         hour=0, minute=0, second=0, microsecond=0
     ) + _dt.timedelta(days=1)
     result["reset_at"] = tomorrow.isoformat()
     return result
 
 
-def _as_int(value: Any) -> Optional[int]:
+def _as_int(value: Any) -> int | None:
     try:
         return int(value)
     except (TypeError, ValueError):
@@ -111,8 +111,8 @@ def reset_cache() -> None:
         _cache = None
 
 
-def check_before_build(provider: Optional[str] = None,
-                       llm_provider_default: str = "") -> Optional[str]:
+def check_before_build(provider: str | None = None,
+                       llm_provider_default: str = "") -> str | None:
     """Gate a new build on the remaining daily quota. Returns a warning
     string to log into the run (may be None), or raises ValueError with a
     clear user-facing reason when there is not enough quota left for one

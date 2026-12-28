@@ -1,9 +1,13 @@
 import os
 import tempfile
+
 import pytest
+
 from security.path_validator import (
-    resolve_safe_path, validate_file_path, PathValidationError,
-    is_safe_filename, safe_extract_zip, safe_create_project_zip,
+    PathValidationError,
+    is_safe_filename,
+    resolve_safe_path,
+    validate_file_path,
 )
 
 

@@ -1,7 +1,6 @@
+import io
 import os
 import zipfile
-import io
-from typing import List
 
 # Maximum individual file size: 10 MB
 MAX_FILE_SIZE = 10 * 1024 * 1024
@@ -74,7 +73,7 @@ def validate_file_size(file_path: str, max_size: int = MAX_FILE_SIZE) -> None:
         raise PathValidationError(f"File exceeds maximum size of {max_size} bytes")
 
 
-def safe_extract_zip(zip_data: bytes, project_root: str, max_entries: int = MAX_ARCHIVE_ENTRIES) -> List[str]:
+def safe_extract_zip(zip_data: bytes, project_root: str, max_entries: int = MAX_ARCHIVE_ENTRIES) -> list[str]:
     """
     Safely extract a ZIP archive into a project root.
     Returns list of extracted relative paths.
@@ -99,7 +98,7 @@ def safe_extract_zip(zip_data: bytes, project_root: str, max_entries: int = MAX_
             try:
                 full_path = resolve_safe_path(root, entry.filename)
             except PathValidationError:
-                raise PathValidationError(f"Unsafe path in archive: {entry.filename}")
+                raise PathValidationError(f"Unsafe path in archive: {entry.filename}") from None
 
             if entry.file_size > MAX_FILE_SIZE:
                 raise PathValidationError(f"File in archive too large: {entry.filename}")
@@ -129,10 +128,10 @@ def safe_create_project_zip(project_root: str, output_path: str) -> str:
     return output_path
 
 
-def list_project_files(project_root: str, include_dirs: bool = False) -> List[dict]:
+def list_project_files(project_root: str, include_dirs: bool = False) -> list[dict]:
     """List all files in a project root, returning relative paths and metadata."""
     root = os.path.realpath(project_root)
-    files = []
+    files: list[dict] = []
     if not os.path.exists(root):
         return files
 
@@ -160,6 +159,4 @@ def is_safe_filename(filename: str) -> bool:
     if filename.startswith('/'):
         return False
     _, ext = os.path.splitext(filename.lower())
-    if ext in BLOCKED_EXTENSIONS:
-        return False
-    return True
+    return ext not in BLOCKED_EXTENSIONS

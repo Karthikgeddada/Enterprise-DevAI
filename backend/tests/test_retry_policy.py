@@ -1,7 +1,9 @@
 import asyncio
+
 import pytest
-from providers.retry import RetryPolicy, is_retriable, is_quota_error
-from providers.errors import ProviderError, ErrorCategory
+
+from providers.errors import ErrorCategory, ProviderError
+from providers.retry import RetryPolicy, is_quota_error, is_retriable
 
 
 class TestRetryPolicy:

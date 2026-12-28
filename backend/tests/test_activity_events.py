@@ -6,10 +6,8 @@ activity through services.run_store (SQLite persistence).
 """
 import importlib
 import os
-import tempfile
 
 import pytest
-
 
 # ---------------------------------------------------------------- fixtures
 
@@ -165,7 +163,6 @@ class TestRunStoreActivityPersistence:
 class TestPipelineEmitsActivity:
     @staticmethod
     def _patch_agents(gs, monkeypatch, coder_failure=False):
-        import asyncio
 
         async def fake_requirement(prompt):
             return {"summary": "s"}
@@ -265,11 +262,11 @@ class TestAgentInternalEvents:
 
     def test_emitter_delivers_agent_internal_events(self, gs, monkeypatch):
         import asyncio
+
         from services import activity
         from tests.test_activity_events import TestPipelineEmitsActivity
         self._patch = TestPipelineEmitsActivity._patch_agents
 
-        calls = []
 
         async def fake_requirement(prompt):
             # Simulate what the real coder now does: report from inside.
@@ -301,6 +298,7 @@ class TestCheckingCodeStep:
     @staticmethod
     def _run(gs, monkeypatch, passed=True, errors=None, warnings=None, boom=False):
         import asyncio
+
         import services.validation_service as vs
         from tests.test_activity_events import TestPipelineEmitsActivity
         TestPipelineEmitsActivity._patch_agents(gs, monkeypatch)

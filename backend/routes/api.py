@@ -3,25 +3,24 @@ import io
 import json
 import os
 import zipfile
-from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
-import os
-from services.generation_service import start_generation, get_status, get_files, get_run
-from services.github_export import open_pull_request, push_project_to_github
-from services.scorecard import compute_scorecard
-from services.observability import compute_stats
-from services.templates import get_templates
+
 from services import run_store
 from services.auth import User, auth_mode, get_user
+from services.generation_service import get_files, get_run, get_status, start_generation
+from services.github_export import open_pull_request, push_project_to_github
 from services.guard import rate_limit_dep, require_api_key
+from services.observability import compute_stats
+from services.scorecard import compute_scorecard
+from services.templates import get_templates
 
 router = APIRouter()
 
 
-def _own_run(run_id: str, user: Optional[User]) -> Dict:
+def _own_run(run_id: str, user: User | None) -> dict:
     """Fetch a run and enforce ownership.
 
     A signed-in user sees their own runs plus legacy ownerless runs (user_id
@@ -39,16 +38,16 @@ def _own_run(run_id: str, user: Optional[User]) -> Dict:
 
 class PromptRequest(BaseModel):
     prompt: str
-    base_run_id: Optional[str] = None  # set to continue developing an existing project
-    provider: Optional[str] = None  # per-run LLM provider ("auto"/None = deployment default)
-    model_tier: Optional[str] = None  # OpenRouter only: "free" or "premium" (None = default model)
-    edited_files: Optional[List[Dict[str, str]]] = None  # in-browser editor edits [{path, content}]
+    base_run_id: str | None = None  # set to continue developing an existing project
+    provider: str | None = None  # per-run LLM provider ("auto"/None = deployment default)
+    model_tier: str | None = None  # OpenRouter only: "free" or "premium" (None = default model)
+    edited_files: list[dict[str, str]] | None = None  # in-browser editor edits [{path, content}]
 
 class GithubExportRequest(BaseModel):
     run_id: str
-    repo_name: Optional[str] = None
-    token: Optional[str] = None  # falls back to the GITHUB_TOKEN env var
-    mode: Optional[str] = None  # "pr" = open a pull request on an existing repo (owner/name)
+    repo_name: str | None = None
+    token: str | None = None  # falls back to the GITHUB_TOKEN env var
+    mode: str | None = None  # "pr" = open a pull request on an existing repo (owner/name)
 
 @router.get("/models")
 async def list_models():
@@ -58,18 +57,18 @@ async def list_models():
     return {"choices": provider_choices()}
 
 @router.post("/generate", dependencies=[Depends(require_api_key), Depends(rate_limit_dep)])
-async def generate_project(req: PromptRequest, user: Optional[User] = Depends(get_user)):
+async def generate_project(req: PromptRequest, user: User | None = Depends(get_user)):
     try:
         run_id = await start_generation(
             req.prompt, req.base_run_id, req.provider, req.edited_files,
             req.model_tier, user_id=user.user_id if user else None,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return {"run_id": run_id, "message": "Generation started"}
 
 @router.get("/status/{run_id}")
-async def get_project_status(run_id: str, user: Optional[User] = Depends(get_user)):
+async def get_project_status(run_id: str, user: User | None = Depends(get_user)):
     _own_run(run_id, user)
     state = get_status(run_id)
     if not state:
@@ -83,7 +82,7 @@ async def get_project_status(run_id: str, user: Optional[User] = Depends(get_use
     }
 
 @router.get("/stream/{run_id}")
-async def stream_run(run_id: str, user: Optional[User] = Depends(get_user)):
+async def stream_run(run_id: str, user: User | None = Depends(get_user)):
     """Server-Sent Events feed of a run's live status, logs and activity.
 
     Ownership is checked once, up front (the cookie travels with the SSE
@@ -96,7 +95,7 @@ async def stream_run(run_id: str, user: Optional[User] = Depends(get_user)):
         raise HTTPException(status_code=404, detail="Run not found")
 
     async def event_stream():
-        last: Optional[str] = None
+        last: str | None = None
         idle = 0
         while True:
             state = get_status(run_id)
@@ -128,7 +127,7 @@ async def stream_run(run_id: str, user: Optional[User] = Depends(get_user)):
     )
 
 @router.get("/runs")
-async def list_runs(user: Optional[User] = Depends(get_user)):
+async def list_runs(user: User | None = Depends(get_user)):
     """Run history for the dashboard: newest first, capped at 50.
 
     Scoped to the signed-in user: own runs + legacy ownerless rows only —
@@ -138,14 +137,14 @@ async def list_runs(user: Optional[User] = Depends(get_user)):
     return {"runs": run_store.list_runs(50, user.user_id if user else None)}
 
 @router.get("/stats")
-async def get_stats(user: Optional[User] = Depends(get_user)):
+async def get_stats(user: User | None = Depends(get_user)):
     """Operational stats over the run store: status counts, failure causes,
     avg build time/files/lines, self-heal total, top languages.
     Scoped to the signed-in user's runs."""
     return compute_stats(user_id=user.user_id if user else None)
 
 @router.get("/scorecard/{run_id}")
-async def get_scorecard(run_id: str, user: Optional[User] = Depends(get_user)):
+async def get_scorecard(run_id: str, user: User | None = Depends(get_user)):
     """Build statistics for a run: files, lines, languages, quality checks,
     self-heal count and duration. Owner-only."""
     run = _own_run(run_id, user)
@@ -154,7 +153,7 @@ async def get_scorecard(run_id: str, user: Optional[User] = Depends(get_user)):
     return compute_scorecard(run)
 
 @router.get("/files/{run_id}")
-async def get_project_files(run_id: str, user: Optional[User] = Depends(get_user)):
+async def get_project_files(run_id: str, user: User | None = Depends(get_user)):
     _own_run(run_id, user)
     files = get_files(run_id)
     if files is None:
@@ -162,8 +161,8 @@ async def get_project_files(run_id: str, user: Optional[User] = Depends(get_user
     return {"files": files}
 
 @router.get("/download/{run_id}", dependencies=[Depends(require_api_key)])
-async def download_project(run_id: str, format: Optional[str] = None,
-                            user: Optional[User] = Depends(get_user)):
+async def download_project(run_id: str, format: str | None = None,
+                            user: User | None = Depends(get_user)):
     """Download the generated project (owner-only).
 
     The browser flow is fetch + Bearer + blob, so keys/tokens are never in
@@ -232,7 +231,7 @@ async def list_templates():
     return {"templates": get_templates()}
 
 @router.get("/preview/{run_id}")
-async def preview_code(run_id: str, user: Optional[User] = Depends(get_user)):
+async def preview_code(run_id: str, user: User | None = Depends(get_user)):
     _own_run(run_id, user)
     files = get_files(run_id)
     if files is None:
@@ -268,7 +267,7 @@ async def quota_status():
     return current_quota()
 
 @router.post("/export/github", dependencies=[Depends(require_api_key), Depends(rate_limit_dep)])
-async def export_to_github(req: GithubExportRequest, user: Optional[User] = Depends(get_user)):
+async def export_to_github(req: GithubExportRequest, user: User | None = Depends(get_user)):
     """Create a real GitHub repo from a finished run (user's PAT).
 
     The caller MUST supply their own token per request — the server's
@@ -307,14 +306,14 @@ async def export_to_github(req: GithubExportRequest, user: Optional[User] = Depe
                 open_pull_request, files, full_name, token, pr_title, pr_body
             )
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+            raise HTTPException(status_code=400, detail=str(e)) from e
         except HTTPException:
             raise
         except Exception as e:
             msg = str(e)
             if "401" in msg or "Bad credentials" in msg:
-                raise HTTPException(status_code=401, detail="GitHub rejected that token. Check it and its scopes.")
-            raise HTTPException(status_code=502, detail=f"GitHub PR export failed: {msg[:300]}")
+                raise HTTPException(status_code=401, detail="GitHub rejected that token. Check it and its scopes.") from e
+            raise HTTPException(status_code=502, detail=f"GitHub PR export failed: {msg[:300]}") from e
         return result
 
     try:
@@ -329,6 +328,6 @@ async def export_to_github(req: GithubExportRequest, user: Optional[User] = Depe
     except Exception as e:
         msg = str(e)
         if "401" in msg or "Bad credentials" in msg:
-            raise HTTPException(status_code=401, detail="GitHub rejected that token. Check it and its scopes.")
-        raise HTTPException(status_code=502, detail=f"GitHub export failed: {msg[:300]}")
+            raise HTTPException(status_code=401, detail="GitHub rejected that token. Check it and its scopes.") from e
+        raise HTTPException(status_code=502, detail=f"GitHub export failed: {msg[:300]}") from e
     return result

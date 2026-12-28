@@ -41,17 +41,17 @@ def store(monkeypatch):
 
 
 def _save(store, rid, **over):
-    args = dict(
-        status="completed",
-        logs=["Run started.", f"log for {rid}", "Done. Project packaged as ZIP."],
-        files=[
+    args = {
+        "status": "completed",
+        "logs": ["Run started.", f"log for {rid}", "Done. Project packaged as ZIP."],
+        "files": [
             {"path": "main.py", "content": "a\nb\nc"},
             {"path": "README.md", "content": "# x"},
         ],
-        prompt="build a test app",
-        started_at=100.0,
-        completed_at=130.0,
-    )
+        "prompt": "build a test app",
+        "started_at": 100.0,
+        "completed_at": 130.0,
+    }
     args.update(over)
     store.save(PREFIX + rid, **args)
 

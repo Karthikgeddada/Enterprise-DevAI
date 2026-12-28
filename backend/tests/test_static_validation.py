@@ -1,4 +1,3 @@
-import pytest
 from execution.static_validator import StaticValidator
 
 
