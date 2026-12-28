@@ -59,6 +59,8 @@ async def get_project_status(run_id: str):
         "status": state["status"],
         "logs": state["logs"],
         "activity": state.get("activity", []),
+        "failure_cause": state.get("failure_cause"),
+        "failure_message": state.get("failure_message"),
     }
 
 @router.get("/stream/{run_id}")
@@ -83,6 +85,8 @@ async def stream_run(run_id: str):
                 "status": state["status"],
                 "logs": state["logs"],
                 "activity": state.get("activity", []),
+                "failure_cause": state.get("failure_cause"),
+                "failure_message": state.get("failure_message"),
             })
             if payload != last:
                 last = payload
@@ -210,7 +214,29 @@ async def preview_code(run_id: str):
 
 @router.get("/api/health")
 async def health():
-    return {"status": "ok"}
+    """Liveness + persistence truth: reports which store is configured and
+    whether it actually answers, so a silently-broken DATABASE_URL is visible
+    immediately instead of hiding behind 'ok'."""
+    db = run_store.check_db()
+    return {
+        "status": "ok",
+        "db_backend": db["backend"],
+        "db_ok": db["ok"],
+        "db_error": db["error"],
+    }
+
+
+@router.get("/quota")
+async def quota_status():
+    """Free-tier request counter for the UI's limit tracker.
+
+    Reads OpenRouter's key endpoint server-side (60s cache) and returns ONLY
+    the counts — the API key never leaves the backend. When the counter is
+    unavailable, `available` is false and the UI shows 'unavailable' rather
+    than an estimate.
+    """
+    from services.quota import current_quota
+    return current_quota()
 
 @router.post("/export/github", dependencies=[Depends(require_api_key), Depends(rate_limit)])
 async def export_to_github(req: GithubExportRequest):
