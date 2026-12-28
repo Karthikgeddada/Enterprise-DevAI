@@ -118,7 +118,47 @@ Tests: 250 passed, 7 skipped, 3 warnings (~5s; was 302 before obsolete-test
 removal, 245 baseline). ruff: clean. mypy: clean (51 files). All LLM calls
 mocked; no network/DB dials.
 
-## Phase 3 — React + TS frontend — NOT STARTED
+## Phase 3 — React + TS frontend — DONE (2026-12-29)
+
+Legacy vanilla app (app.js 51KB, dashboard.html, config.js, style.css)
+replaced with a Vite + React 18 + TypeScript + Tailwind app in `frontend/`
+(see DECISIONS.md D14):
+
+- VS Code-style workspace: explorer, Monaco editor, generate/continue
+  panel, live agent activity feed, run history, scorecard modal,
+  dashboard, export-to-GitHub dialog, download (ZIP / VS Code bundle).
+- SSE over fetch streaming (Authorization header; EventSource can't send
+  headers) with the 2s /status polling fallback.
+- Supabase email magic-link sign-in (optional; anonymous open mode when
+  env unset) — Bearer token on every call, never in URLs.
+- Free-tier tracker ring polls GET /quota (counts only; key never leaves
+  the backend). TanStack Query for server state.
+- In-browser Monaco edits feed the next continue-run as edited_files.
+- `?api_key=` query-param download URLs gone — fetch + blob + headers.
+- `frontend/dist` COMMITTED (root .gitignore un-ignores it): FastAPI
+  (app/main.py) and Docker serve it same-origin; no node toolchain on
+  Render. Vercel: `framework: vite`, rootDirectory frontend, builds
+  itself. CI: new frontend job (npm ci, typecheck+build, dist freshness
+  check) + lint job (ruff+mypy).
+- Node/npm unavailable in the authoring environment — verified with a
+  pip-installed node/npm wheel (node 24 / npm 11): `npm install` +
+  `npm run build` (tsc --noEmit + vite build) green; bundle served by the
+  app under TestClient (GET / 200, /api/health ok).
+
+Verification this phase (fresh stage copy of the full repo): 250 passed,
+7 skipped, 3 warnings; ruff clean; mypy clean (50 files; the “51 files”
+note in the Phase 2 record was a miscount — 50 is the true baseline,
+reconfirmed on HEAD). Secret scan of the full diff: clean (only hit was a
+placeholder inside a deleted legacy file).
+
+Commits: 2fd50fe (frontend + dist + gitignore), 7c539e8 (deploy configs:
+main.py mount, vercel.json, render.yaml, CI jobs, .env.example).
+
+Deploy notes (unchanged from Phase 1 + new): Render needs ALLOWED_ORIGIN
+set to the Vercel URL (sync:false in render.yaml) for cross-origin; Vercel
+project needs VITE_API_BASE + optional VITE_SUPABASE_URL/ANON_KEY build
+vars; dist is already committed so the CURRENT Render build/start commands
+still work as-is.
 ## Phase 4 — Review diffs, sandboxed tests, resume — NOT STARTED
 ## Phase 5 — Observability & CI — NOT STARTED
 ## Phase 6 — Docs & final push — NOT STARTED

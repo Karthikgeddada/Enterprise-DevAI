@@ -204,3 +204,45 @@ Also rejected: moving the activity emitters out — they are
 pipeline-internal. Pydantic request models were NOT added anew —
 `PromptRequest`/`GithubExportRequest` already exist in `routes/api.py`;
 churn would add risk for zero product value.
+
+## D14 — Frontend: React+TS+Vite with a committed dist bundle (2026-12-29, Phase 3)
+
+**Decision.** The legacy vanilla app (app.js, 51KB; dashboard.html; config.js;
+style.css) is replaced by a Vite + React 18 + TypeScript + Tailwind app in
+`frontend/`. The built bundle `frontend/dist/` is COMMITTED on purpose:
+the FastAPI app (app/main.py) and the Docker image serve it same-origin at
+`/`, so a backend-only deploy (Render free tier) needs no node toolchain;
+Vercel builds from source instead (`framework: vite`). CI has a dedicated
+frontend job that runs `npm ci && npm run build` and fails when the
+committed `dist/` is stale (the root `.gitignore` `dist/` rule — a Python
+packaging rule — is explicitly un-ignored for `frontend/dist`). The legacy
+`?api_key=` query-param download URLs are gone: downloads are fetch + blob
+with header auth, closing the last Phase 1 inconsistency (the backend had
+already started rejecting query-param keys).
+
+Stack choices: SSE over `fetch` streaming rather than `EventSource`
+(EventSource cannot send the Authorization header, and tokens must never
+ride in query params) with the 2s `/status` polling fallback preserved;
+Supabase email magic-link sign-in via `supabase-js` (optional — anonymous
+open mode when env vars are unset, matching the backend's open/required
+auth modes); TanStack Query for server state; `@monaco-editor/react` for
+the editor with in-browser edits feeding the next continue-run as
+`edited_files`; the free-tier tracker ring polls GET `/quota` (counts
+only — the OpenRouter key never reaches the browser).
+
+**Why.** The old 1400-line vanilla app had no type safety, no component
+structure, and leaked credentials into URLs. A typed React app gives
+compile-time verification of every API integration point (this build
+typechecked clean before commit). Committing dist keeps the two deploy
+targets honest: Render/Docker never need npm, and CI guarantees the
+bundle matches the source.
+
+**Rejected.** Keeping/serving the old app alongside the new one (two UIs to
+maintain, double the auth surface); Next.js (no SSR/SEO need — this is an
+authenticated workspace tool; Vite is simpler and builds static); sending
+the API key or token via query param or localStorage (headers only);
+uncommitted dist + a Render npm build stage (would change the current
+Render settings and add a node runtime to a Python service for no gain).
+Node/npm were unavailable in the authoring environment, so the frontend
+was scaffolded and verified with a pip-installed node/npm wheel (node 24,
+npm 11) — `npm run build` (tsc --noEmit + vite) ran green before commit.
