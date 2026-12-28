@@ -36,8 +36,9 @@ def _connect():
 def _statements(sql: str):
     """Split on semicolons that end a statement (not inside a string body).
     Comments are stripped first."""
-    sql = re.sub(r"--[^
-]*", "", sql)
+    # Strip single-line comments: "-- ..." to end of line. The dot does
+    # NOT match newlines (no DOTALL), so only same-line text is removed.
+    sql = re.sub(r"--.*", "", sql)
     # Every migration statement here is single-line-ish SQL; a naive split
     # on ';' is sufficient and stays simple. Policy bodies contain no ';'.
     for stmt in sql.split(";"):
