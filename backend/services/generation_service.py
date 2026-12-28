@@ -23,6 +23,12 @@ from agents.tester_agent import tester_agent
 from agents.documentation_agent import documentation_agent
 from agents.packager_agent import packager_agent
 from services import run_store
+from services.failure_cause import classify_exception
+
+# A build costs ~6-7 model requests (requirements, architecture, code,
+# review, optional debug, tests, docs). Anything shorter than this cannot
+# describe a project and would burn quota for a guaranteed failure.
+MIN_PROMPT_CHARS = 10
 
 # In-memory run store: the live working copy the pipeline mutates on every
 # step. Every change is mirrored to SQLite (services.run_store) so runs
@@ -42,6 +48,8 @@ def _persist(run_id: str) -> None:
             started_at=run.get("started_at"),
             completed_at=run.get("completed_at"),
             activity=run.get("activity"),
+            failure_cause=run.get("failure_cause"),
+            failure_message=run.get("failure_message"),
         )
 
 
@@ -74,6 +82,8 @@ def _load(run_id: str) -> Optional[Dict[str, Any]]:
         "started_at": data.get("started_at"),
         "completed_at": data.get("completed_at"),
         "activity": list(data.get("activity", [])),
+        "failure_cause": data.get("failure_cause"),
+        "failure_message": data.get("failure_message"),
     }
     _runs[run_id] = run
     return run
@@ -246,7 +256,11 @@ async def _run_pipeline(run_id: str, prompt: str, base_files: Optional[List[Dict
                 log("Done. Project packaged as ZIP.")
             except Exception as e:  # same failure contract as the custom engine
                 run["status"] = "failed"
-                log(f"FAILED: {e}")
+                cause = classify_exception(e)
+                run["failure_cause"] = cause["cause"]
+                run["failure_message"] = cause["message"]
+                log(f"FAILED: {cause['message']}")
+                log(f"Detail: {str(e)[:300]}")
             return
     await _run_custom_pipeline(run_id, prompt, base_files)
 
@@ -376,6 +390,11 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: Optional[Li
         log("Done. Project packaged as ZIP.")
     except Exception as e:  # surface every failure to the UI, never crash the app
         run["status"] = "failed"
+        # Classify so the UI can show a specific, actionable message instead
+        # of a raw traceback (429 vs quota vs outage vs a pipeline bug).
+        cause = classify_exception(e)
+        run["failure_cause"] = cause["cause"]
+        run["failure_message"] = cause["message"]
         # Close whatever stage tool was in flight so the feed shows ✕ on it.
         for ev in reversed(run.get("activity", [])):
             if ev.get("type") == "tool" and ev.get("status") == "running":
@@ -383,7 +402,8 @@ async def _run_custom_pipeline(run_id: str, prompt: str, base_files: Optional[Li
                 ev["detail"] = str(e)[:200]
                 ev["ended_ts"] = round(time.time(), 3)
                 break
-        log(f"FAILED: {e}")
+        log(f"FAILED: {cause['message']}")
+        log(f"Detail: {str(e)[:300]}")
 
 
 def _sanitize_edited_files(edited_files) -> List[Dict[str, str]]:
@@ -429,6 +449,14 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
     """
     if not prompt or not prompt.strip():
         raise ValueError("Prompt is required.")
+    stripped = prompt.strip()
+    if len(stripped) < MIN_PROMPT_CHARS or not any(c.isalpha() for c in stripped):
+        raise ValueError(
+            f"Please describe what to build in at least {MIN_PROMPT_CHARS} "
+            "characters (e.g. 'Build a CLI todo app in Python'). A build costs "
+            "6-7 LLM requests, so trivial one-word prompts are rejected before "
+            "any model call."
+        )
 
     # Validate early (before the task starts) so bad input is a 400, not a
     # failed run. "auto" and None both mean the deployment default.
@@ -466,7 +494,16 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
             else:
                 base_files.append(dict(e))
 
+    # Pre-build quota gate: block when the shared free-tier daily pool cannot
+    # afford one more build (~7 requests); warn when it is running low.
+    from services import quota as quota_service
+    from config.llm_config import LLM_PROVIDER as _DEFAULT_PROVIDER
+    quota_warning = quota_service.check_before_build(provider, _DEFAULT_PROVIDER)
+
     run_id = uuid.uuid4().hex[:12]
+    # Fresh per-run request counter so the budget applies per build.
+    from config.llm_config import reset_run_requests
+    reset_run_requests()
     # ContextVar BEFORE create_task: the pipeline task (and every agent
     # call inside it) inherits this value — zero agent-signature churn.
     set_run_provider(provider)
@@ -477,7 +514,8 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
         "logs": ["Run started.",
                  f"Provider: {provider or 'auto'}."] +
                 ([f"Model tier: {model_tier}."] if model_tier else []) +
-                ([f"User edits applied: {len(edits)} file(s)."] if edits else []),
+                ([f"User edits applied: {len(edits)} file(s)."] if edits else []) +
+                ([quota_warning] if quota_warning else []),
         "files": [],
         "activity": [],
         "prompt": prompt.strip(),
@@ -508,6 +546,8 @@ def get_status(run_id: str) -> Optional[Dict[str, Any]]:
         "status": run["status"],
         "logs": list(run["logs"]),
         "activity": list(run.get("activity", [])),
+        "failure_cause": run.get("failure_cause"),
+        "failure_message": run.get("failure_message"),
     }
 
 

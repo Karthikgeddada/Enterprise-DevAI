@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional
 
 _lock = threading.Lock()
 _broken = False  # set on first DB error; disables persistence for the process
+_last_error: Optional[str] = None  # most recent persistence error, for /api/health
 _pg = None  # lazily imported psycopg2 module
 
 
@@ -73,6 +74,11 @@ def _pg_ensure_table(conn) -> None:
             cur.execute("ALTER TABLE runs ADD COLUMN activity TEXT")
         except Exception:  # column already exists
             pass
+        for col in ("failure_cause", "failure_message"):
+            try:
+                cur.execute(f"ALTER TABLE runs ADD COLUMN {col} TEXT")
+            except Exception:  # column already exists
+                pass
     conn.commit()
 
 
@@ -94,7 +100,8 @@ def _connect() -> sqlite3.Connection:
     # scorecards, activity events for the agent feed): older DBs simply
     # lack them; "duplicate column name" is ignored.
     for col, typ in (("started_at", "REAL"), ("completed_at", "REAL"),
-                     ("activity", "TEXT")):
+                     ("activity", "TEXT"), ("failure_cause", "TEXT"),
+                     ("failure_message", "TEXT")):
         try:
             conn.execute(f"ALTER TABLE runs ADD COLUMN {col} {typ}")
         except sqlite3.OperationalError:
@@ -103,9 +110,46 @@ def _connect() -> sqlite3.Connection:
 
 
 def _fail(e: Exception) -> None:
-    global _broken
+    global _broken, _last_error
     _broken = True
+    _last_error = str(e)[:500]
     print(f"[run_store] persistence disabled after DB error: {e}", file=sys.stderr)
+
+
+def last_error() -> Optional[str]:
+    """Most recent persistence error (None when the store is healthy)."""
+    return _last_error
+
+
+def db_backend() -> str:
+    """Which persistence backend is configured: 'postgres' or 'sqlite'."""
+    return _backend()
+
+
+def check_db() -> Dict[str, Any]:
+    """Probe persistence so /api/health can say whether runs are actually
+    being written. Never raises; a failure here does NOT disable persistence
+    (only real save/load errors do)."""
+    backend = _backend()
+    try:
+        with _lock:
+            if backend == "postgres":
+                conn = _pg_connect()
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute("SELECT 1")
+                        cur.fetchone()
+                finally:
+                    conn.close()
+            else:
+                conn = _connect()
+                try:
+                    conn.execute("SELECT 1").fetchone()
+                finally:
+                    conn.close()
+        return {"backend": backend, "ok": True, "error": None}
+    except Exception as e:  # noqa: BLE001 - probe must never take the app down
+        return {"backend": backend, "ok": False, "error": str(e)[:300]}
 
 
 def save(
@@ -117,6 +161,8 @@ def save(
     started_at: Optional[float] = None,
     completed_at: Optional[float] = None,
     activity: Optional[List[Dict[str, Any]]] = None,
+    failure_cause: Optional[str] = None,
+    failure_message: Optional[str] = None,
 ) -> None:
     """Upsert a run snapshot. Never raises."""
     if _broken:
@@ -130,8 +176,9 @@ def save(
                     with conn.cursor() as cur:
                         cur.execute(
                             """INSERT INTO runs (run_id, status, logs, files, prompt, updated_at,
-                                                  started_at, completed_at, activity)
-                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                                  started_at, completed_at, activity,
+                                                  failure_cause, failure_message)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                                ON CONFLICT (run_id) DO UPDATE SET
                                    status = EXCLUDED.status,
                                    logs = EXCLUDED.logs,
@@ -140,7 +187,9 @@ def save(
                                    updated_at = EXCLUDED.updated_at,
                                    started_at = EXCLUDED.started_at,
                                    completed_at = EXCLUDED.completed_at,
-                                   activity = COALESCE(EXCLUDED.activity, runs.activity)""",
+                                   activity = COALESCE(EXCLUDED.activity, runs.activity),
+                                   failure_cause = COALESCE(EXCLUDED.failure_cause, runs.failure_cause),
+                                   failure_message = COALESCE(EXCLUDED.failure_message, runs.failure_message)""",
                             (
                                 run_id,
                                 status,
@@ -151,6 +200,8 @@ def save(
                                 started_at,
                                 completed_at,
                                 json.dumps(activity) if activity is not None else None,
+                                failure_cause,
+                                failure_message,
                             ),
                         )
                     conn.commit()
@@ -162,8 +213,9 @@ def save(
             try:
                 conn.execute(
                     """INSERT INTO runs (run_id, status, logs, files, prompt, updated_at,
-                                          started_at, completed_at, activity)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          started_at, completed_at, activity,
+                                          failure_cause, failure_message)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(run_id) DO UPDATE SET
                            status = excluded.status,
                            logs = excluded.logs,
@@ -172,7 +224,9 @@ def save(
                            updated_at = excluded.updated_at,
                            started_at = excluded.started_at,
                            completed_at = excluded.completed_at,
-                           activity = COALESCE(excluded.activity, runs.activity)""",
+                           activity = COALESCE(excluded.activity, runs.activity),
+                           failure_cause = COALESCE(excluded.failure_cause, runs.failure_cause),
+                           failure_message = COALESCE(excluded.failure_message, runs.failure_message)""",
                     (
                         run_id,
                         status,
@@ -183,6 +237,8 @@ def save(
                         started_at,
                         completed_at,
                         json.dumps(activity) if activity is not None else None,
+                        failure_cause,
+                        failure_message,
                     ),
                 )
                 conn.commit()
@@ -204,7 +260,8 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
                     _pg_ensure_table(conn)
                     with conn.cursor() as cur:
                         cur.execute(
-                            """SELECT status, logs, files, prompt, started_at, completed_at, activity
+                            """SELECT status, logs, files, prompt, started_at, completed_at, activity,
+                                      failure_cause, failure_message
                                FROM runs WHERE run_id = %s""",
                             (run_id,),
                         )
@@ -215,7 +272,8 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
                 conn = _connect()
                 try:
                     row = conn.execute(
-                        """SELECT status, logs, files, prompt, started_at, completed_at, activity
+                        """SELECT status, logs, files, prompt, started_at, completed_at, activity,
+                                  failure_cause, failure_message
                            FROM runs WHERE run_id = ?""",
                         (run_id,),
                     ).fetchone()
@@ -235,6 +293,8 @@ def load(run_id: str) -> Optional[Dict[str, Any]]:
             "started_at": row[4],
             "completed_at": row[5],
             "activity": activity,
+            "failure_cause": row[7],
+            "failure_message": row[8],
         }
     except Exception as e:  # noqa: BLE001
         _fail(e)
