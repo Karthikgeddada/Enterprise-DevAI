@@ -3,16 +3,17 @@
 Two independent protections:
 
 1. Optional API key: when the API_KEY env var is set, mutating/expensive
-   endpoints (/generate, /download) require a matching X-API-Key header (or
-   ?api_key= query param, so the ZIP download link works from an <a> tag).
+   endpoints (/generate, /download) require a matching X-API-Key header,
+   Authorization: Bearer header, or `api_key` cookie. Query params are
+   deliberately NOT accepted - keys in URLs leak into logs, history and
+   Referer headers. The browser download flow uses fetch + blob, so a
+   header/cookie always works.
    Unset (default) = open, so the public demo keeps working.
-   Read-only endpoints (/status, /files) stay open: run ids are unguessable
-   12-char hex strings, and the static frontend cannot hold a secret anyway.
 
-2. Per-IP rate limit on /generate: a simple in-memory sliding window. This is
-   an honest single-process limit - at real scale it would move to Redis (or
-   an edge rate limiter); it exists to stop casual quota abuse, not to be a
-   production-grade limiter.
+2. Rate limit on /generate and /export/github: keyed by authenticated user
+   id when signed in, else the real client IP (X-Forwarded-For behind Render
+   / other proxies). In-memory sliding window, single process - an honest
+   local limit; at real scale it would move to Redis.
 
 Env vars: API_KEY (empty = open), RATE_LIMIT_MAX (default 5),
 RATE_LIMIT_WINDOW (default 600 seconds).
@@ -20,8 +21,11 @@ RATE_LIMIT_WINDOW (default 600 seconds).
 import os
 import time
 from collections import deque
+from typing import Optional
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
+
+from services.auth import User, get_user
 
 
 def _api_key() -> str:
@@ -44,10 +48,14 @@ def _rate_limit_window() -> int:
 
 
 def provided_key(request: Request) -> str:
-    return (
-        request.headers.get("X-API-Key", "").strip()
-        or request.query_params.get("api_key", "").strip()
-    )
+    """The caller's API key from a safe transport (header or cookie) only."""
+    header = request.headers.get("X-API-Key", "").strip()
+    if header:
+        return header
+    authz = request.headers.get("Authorization", "")
+    if authz.lower().startswith("bearer "):
+        return authz[7:].strip()
+    return (request.cookies.get("api_key") or "").strip()
 
 
 def require_api_key(request: Request) -> None:
@@ -58,15 +66,35 @@ def require_api_key(request: Request) -> None:
         raise HTTPException(status_code=401, detail="Invalid or missing API key.")
 
 
-# ip -> timestamps of recent /generate calls (single process only)
+def client_ip(request: Request) -> str:
+    """Real client IP: first hop of X-Forwarded-For (set by Render), else the
+    socket peer. Untrusted single-proxy assumption documented in DECISIONS."""
+    xff = request.headers.get("X-Forwarded-For", "")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+# rate-limit key -> timestamps of recent calls (single process only)
 _rate_buckets: dict = {}
 
 
-def rate_limit(request: Request) -> None:
-    ip = request.client.host if request.client else "unknown"
+def _limit_key(request: Request, user: Optional[User]) -> str:
+    # Signed-in users are limited as a person, not as an IP shared with a
+    # campus NAT; anonymous callers fall back to the real client IP.
+    if user:
+        return f"user:{user.user_id}"
+    return f"ip:{client_ip(request)}"
+
+
+def rate_limit(request: Request, user: Optional[User] = None) -> None:
+    if user is None:
+        # Direct calls (not via FastAPI's Depends) still resolve the user.
+        user = get_user(request)
+    key = _limit_key(request, user)
     now = time.time()
     window = _rate_limit_window()
-    bucket = _rate_buckets.setdefault(ip, deque())
+    bucket = _rate_buckets.setdefault(key, deque())
     while bucket and now - bucket[0] > window:
         bucket.popleft()
     if len(bucket) >= _rate_limit_max():
@@ -80,3 +108,8 @@ def rate_limit(request: Request) -> None:
 def reset_rate_limiter() -> None:
     """Test helper."""
     _rate_buckets.clear()
+
+
+def rate_limit_dep(request: Request, user: Optional[User] = Depends(get_user)) -> None:
+    """FastAPI dependency form of rate_limit (Depends-injected user)."""
+    rate_limit(request, user)
