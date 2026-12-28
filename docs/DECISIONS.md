@@ -246,3 +246,45 @@ Render settings and add a node runtime to a Python service for no gain).
 Node/npm were unavailable in the authoring environment, so the frontend
 was scaffolded and verified with a pip-installed node/npm wheel (node 24,
 npm 11) — `npm run build` (tsc --noEmit + vite) ran green before commit.
+
+## D15 — Phase 4: diff-focused review, Docker sandbox, interrupted resume, retention (2026-12-29)
+
+**Decision.** Four lifecycle upgrades, no rewrites: (1) a pure-difflib
+`services/diff_service.py` computes per-file unified diffs of a
+continue-run vs its base; the reviewer agent receives them (both engines)
+so review focuses on what changed, and `GET /diff/{run_id}` (owner-only)
+exposes the same diffs to the UI. (2) `execution/docker_executor.py` is
+the Phase 4 sandbox: an opt-in (`SANDBOX_EXECUTOR=docker`) one-shot
+docker-run with `--network none`, `--cap-drop ALL`, `--no-new-privileges`,
+non-root uid, memory/cpu/pids caps and a hard wall-clock timeout; the
+post-build `_maybe_verify` step is advisory (never flips run status) and
+records `{'available': false}` when no sandbox is configured. (3) Restart
+rehydration marks non-terminal runs failed with the new `interrupted`
+cause and persists it; since their files are kept, `start_generation` now
+accepts failed-with-files bases — "continue development" on an interrupted
+run IS the resume path (no pipeline checkpoint restore; a restart
+mid-build restarts the build from the kept files). (4)
+`RUN_RETENTION_DAYS` (default 30, 0=off) prunes stale runs in one startup
+DELETE pass via a FastAPI lifespan; `run_store` gains `base_run_id` and
+`verification` columns (inline migrations, SQLite + Postgres).
+
+**Why.** The reviewer re-reviewed the entire project on every continue
+run — most expensive wasted tokens in the loop. Subprocess-based
+execution was removed in Phase 1 as trivially bypassable; "sandboxed"
+execution must actually be isolated or it is a lie. Phantom
+"generating_code" runs polled forever after a restart and carried no
+actionable state. An unbounded shared SQLite store on a free tier is a
+time bomb.
+
+**Rejected.** Restoring the pipeline from in-flight checkpoints (true
+resume: complex, engine-coupled, and the LLM pipeline is only ~6 calls —
+restarting from kept files is cheap and already user-visible);
+running generated pytest in the sandbox by default (the stock slim image
+has no pytest and the container has no network to install it — the
+default verify command is an offline `python -m compileall` byte-compile
+sweep; a custom SANDBOX_IMAGE/SANDBOX_VERIFY_COMMAND can run real
+suites); E2B or gVisor (another vendor dependency); per-file TTL instead
+of a startup sweep (one DELETE is enough at this scale); marking
+verification results as pass/fail gating for the run status (advisory
+only — a generated test suite failing is information, not a broken
+build).

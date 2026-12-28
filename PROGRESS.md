@@ -159,6 +159,59 @@ set to the Vercel URL (sync:false in render.yaml) for cross-origin; Vercel
 project needs VITE_API_BASE + optional VITE_SUPABASE_URL/ANON_KEY build
 vars; dist is already committed so the CURRENT Render build/start commands
 still work as-is.
-## Phase 4 — Review diffs, sandboxed tests, resume — NOT STARTED
+## Phase 4 — Review diffs, sandboxed tests, resume — DONE (2026-12-29)
+
+Built in a scratch stage (/tmp/s4, full repo copy) and applied as one
+patch after the whole phase was green: **264 passed / 7 skipped / 3
+warnings (~5.8s)** — up from 250, +14 new tests — ruff clean, mypy clean
+(52 files), TestClient boot check with the new dist (GET / → 200, /api/health
+ok, lifespan prune exercised), stage↔workspace diff identity verified,
+secret scan clean (the one grep hit is supabase-js's own JWT-prefix
+constant inside the minified bundle — library code, was in the Phase 3
+dist too).
+
+What shipped:
+
+- **Diff-focused review** (D15): `services/diff_service.py` (difflib,
+  capped at 100 files / 2000 lines); reviewer_agent takes `changes=` on
+  continue-runs (custom + langgraph engines); `GET /diff/{run_id}`
+  (owner-only, 404 when no base).
+- **Docker sandbox** (D15): `execution/docker_executor.py` — opt-in via
+  `SANDBOX_EXECUTOR=docker`, one-shot `docker run --rm` with network none,
+  cap-drop ALL, no-new-privileges, uid 1000, mem/cpu/pids caps, hard
+  timeout; `run_in_sandbox()` materializes generated files into a temp
+  dir (deleted after). Advisory `_maybe_verify` post-build step (never
+  flips status, records `available:false` when off). Default verify
+  command: offline `python -m compileall -q .`; override with
+  `SANDBOX_VERIFY_COMMAND` + `SANDBOX_IMAGE`.
+- **Interrupted-run resume** (D15): new `interrupted` failure cause;
+  `_load()` marks non-terminal rehydrated runs failed/interrupted and
+  persists the terminal state; `start_generation` accepts failed bases
+  WITH files (in-progress bases still rejected: "still in progress");
+  run dicts persist `base_run_id` + `verification` (new store columns,
+  both backends, inline migration).
+- **Retention** (D15): `prune_expired(days)` in run_store + FastAPI
+  lifespan startup sweep, `RUN_RETENTION_DAYS` (default 30, 0=off);
+  `render.yaml` documents it.
+- **Frontend**: DiffModal ("Changes vs base", colored +/-), sandbox
+  verification badge in the status bar, one /status fetch on completion
+  to pick up fields the SSE payload lacks; dist rebuilt (index-C9xHLKaV
+  → index-uGvaDkAk.js, 459.57 kB; tsc --noEmit green, 148 modules).
+
+Tests added: test_run_lifecycle.py (interrupted rehydration + persisted
+terminal state, continue-from-failed, prune only-old-runs, disabled=0),
+test_docker_executor.py (env gating, lockdown flags in argv, timeout,
+no-file-writes short-circuit, temp-dir cleanup — docker subprocess faked,
+nothing executes), test_diff_service.py (change kinds, +/- counts, caps,
+endpoint flow). Updated: base-status contract tests (live non-terminal →
+"still in progress"), reviewer mocks accept `changes=`.
+
+Commits: dfec7ce (lifecycle + retention + sandbox), 5f86cc9 (diff-based
+review + /diff), 5401af3 (frontend diff modal + badge + dist rebuild).
+
+Deploy notes (Phase 4 adds): nothing required — retention defaults to
+30 days and the sandbox is off unless `SANDBOX_EXECUTOR=docker` is set on
+a Docker-capable host (Render free tier has no Docker socket; sandbox
+stays off there and the UI reports "verification off", which is honest).
 ## Phase 5 — Observability & CI — NOT STARTED
 ## Phase 6 — Docs & final push — NOT STARTED
