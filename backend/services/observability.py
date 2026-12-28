@@ -8,7 +8,7 @@ import json
 import os
 import re
 import sqlite3
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from services import run_store
 
@@ -34,10 +34,11 @@ def _classify_failure(logs: List[str]) -> str:
     return "unknown"
 
 
-def compute_stats(limit: int = 500) -> Dict[str, Any]:
-    """Aggregate run stats; never raises (empty stats on any DB issue)."""
+def compute_stats(limit: int = 500, user_id: Optional[str] = None) -> Dict[str, Any]:
+    """Aggregate run stats; never raises (empty stats on any DB issue).
+    Scoped to a user's runs (+ legacy ownerless) when user_id is given."""
     try:
-        rows = _fetch_runs(limit)
+        rows = _fetch_runs(limit, user_id)
     except Exception:  # noqa: BLE001 - observability must never break the app
         return {"runs": {}, "error": "stats unavailable"}
 
@@ -97,6 +98,6 @@ def compute_stats(limit: int = 500) -> Dict[str, Any]:
     }
 
 
-def _fetch_runs(limit: int) -> List[Dict[str, Any]]:
+def _fetch_runs(limit: int, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Raw run rows (logs/files decoded), backend-aware via run_store."""
-    return run_store.fetch_stats_rows(limit)
+    return run_store.fetch_stats_rows(limit, user_id)

@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import routes.api as api
+from services import generation_service as gs
 from config import llm_config
 from config.llm_config import provider_choices, set_run_provider, get_run_provider
 
@@ -126,10 +127,14 @@ def test_download_vscode_format(client, monkeypatch):
         {"path": "static/index.html", "content": "<h1>hi</h1>"},
     ]
     monkeypatch.setattr(api, "get_files", lambda rid: files if rid == "r1" else None)
+    # The download is owner-checked, so the run itself must exist.
+    gs._runs["r1"] = {"status": "completed", "logs": [], "files": files,
+                      "prompt": "demo project", "user_id": None}
 
     r = client.get("/download/r1", params={"format": "vscode"}, headers={"X-API-Key": "test-key"})
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/zip"
+    gs._runs.pop("r1", None)
     zf = zipfile.ZipFile(io.BytesIO(r.content))
     names = set(zf.namelist())
     assert {"app.py", "static/index.html", "devteam_project.code-workspace", ".vscode/settings.json"} <= names

@@ -191,18 +191,16 @@ def test_export_endpoint_maps_bad_credentials(client, monkeypatch):
     assert "rejected" in r.json()["detail"]
 
 
-def test_export_endpoint_env_token_fallback(client, monkeypatch):
+def test_export_endpoint_never_uses_server_env_token(client, monkeypatch):
+    # The server's GITHUB_TOKEN must NEVER authorize a visitor's export —
+    # that would push with the server's credentials. A missing per-request
+    # token is a 400 even when the env var is set.
     _seed_run()
-
-    def fake_push(files, repo_name, token, description=""):
-        assert token == "env-tok"
-        return {"repo_name": "u/x", "repo_url": "https://github.com/u/x"}
-
-    monkeypatch.setattr(api, "push_project_to_github", fake_push)
     monkeypatch.setenv("GITHUB_TOKEN", "env-tok")
 
     r = client.post("/export/github", json={"run_id": "gh1"})
-    assert r.status_code == 200
+    assert r.status_code == 400
+    assert "personal access token" in r.json()["detail"]
 
 
 # ---------------------------------------------------------- PR tests

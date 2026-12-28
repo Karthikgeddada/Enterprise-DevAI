@@ -50,6 +50,7 @@ def _persist(run_id: str) -> None:
             activity=run.get("activity"),
             failure_cause=run.get("failure_cause"),
             failure_message=run.get("failure_message"),
+            user_id=run.get("user_id"),
         )
 
 
@@ -84,6 +85,7 @@ def _load(run_id: str) -> Optional[Dict[str, Any]]:
         "activity": list(data.get("activity", [])),
         "failure_cause": data.get("failure_cause"),
         "failure_message": data.get("failure_message"),
+        "user_id": data.get("user_id"),
     }
     _runs[run_id] = run
     return run
@@ -433,7 +435,8 @@ def _sanitize_edited_files(edited_files) -> List[Dict[str, str]]:
 async def start_generation(prompt: str, base_run_id: Optional[str] = None,
                            provider: Optional[str] = None,
                            edited_files: Optional[List[Dict[str, str]]] = None,
-                           model_tier: Optional[str] = None) -> str:
+                           model_tier: Optional[str] = None,
+                           user_id: Optional[str] = None) -> str:
     """Start a generation run in the background. Returns the run id.
 
     With base_run_id, the run continues development on that completed run's
@@ -477,6 +480,12 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
             raise ValueError("Previous run not found. The server may have restarted.")
         if base.get("status") != "completed":
             raise ValueError("Previous run is not completed yet.")
+        # Ownership: a signed-in user may only continue their own runs (or
+        # legacy ownerless ones). Runs owned by someone else are invisible —
+        # the same rule the read endpoints enforce.
+        base_owner = base.get("user_id")
+        if user_id and base_owner and base_owner != user_id:
+            raise ValueError("Previous run not found. The server may have restarted.")
         base_files = [dict(f) for f in base.get("files", [])]
         if not base_files:
             raise ValueError("Previous run has no files to continue from.")
@@ -520,6 +529,7 @@ async def start_generation(prompt: str, base_run_id: Optional[str] = None,
         "activity": [],
         "prompt": prompt.strip(),
         "started_at": time.time(),  # scorecard duration
+        "user_id": user_id,
     }
     _persist(run_id)
     asyncio.create_task(_run_pipeline(run_id, prompt.strip(), base_files))
