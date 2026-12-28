@@ -48,7 +48,9 @@ class TestActivityEmitters:
         assert acts[0]["type"] == "thought"
         assert acts[0]["text"] == "hello"
         assert isinstance(acts[0]["ts"], float)
-        # The event must also survive persistence (round-trip).
+        # The event must also survive persistence (round-trip). Hot-path
+        # writes are coalesced onto the background writer, so drain first.
+        gs._flush_persistence()
         assert run_store.load("r1")["activity"][0]["text"] == "hello"
 
     def test_add_activity_ignores_unknown_run(self, gs):

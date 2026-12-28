@@ -33,6 +33,34 @@ def test_run_store_roundtrip():
     assert run_store.load("missing") is None
 
 
+def test_hot_path_writes_are_coalesced_and_durable(monkeypatch):
+    """The pipeline's hot path (log lines / activity events) queues
+    coalesced writes on the background writer instead of blocking per line,
+    and the terminal _persist drains them durably."""
+    calls = []
+    real_save = run_store.save
+
+    def counting_save(run_id, *args, **kwargs):
+        calls.append(run_id)
+        return real_save(run_id, *args, **kwargs)
+
+    monkeypatch.setattr(run_store, "save", counting_save)
+    gs._runs["coal1"] = {"status": "starting", "logs": [], "files": [],
+                         "prompt": "demo app", "activity": []}
+    for i in range(50):  # a burst of log-line-style checkpoints
+        gs._runs["coal1"]["logs"].append(f"line {i}")
+        gs._persist_async("coal1")
+    gs._persist("coal1")  # terminal write: blocks until everything landed
+
+    # 50 queued changes must collapse into a handful of actual DB writes.
+    assert len(calls) <= 10, f"coalescing failed: {len(calls)} writes"
+    # The final durable state is the complete one, in order (FIFO writer).
+    data = run_store.load("coal1")
+    assert data["status"] == "starting"
+    assert data["logs"][-1] == "line 49"
+    assert len(data["logs"]) == 50
+
+
 def test_status_and_files_survive_restart():
     gs._runs["abc123"] = {
         "status": "completed",
