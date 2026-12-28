@@ -1,12 +1,6 @@
 {
-    "$schema": "https://openapi.vercel.sh/vercel.json",
-    "framework": null,
-    "outputDirectory": "frontend",
-    "cleanUrls": true,
-    "headers": [
-        {
-            "source": "/config.js",
-            "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
-        }
-    ]
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "rootDirectory": "frontend",
+  "cleanUrls": true
 }

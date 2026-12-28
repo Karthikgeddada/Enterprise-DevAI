@@ -31,10 +31,22 @@ app.add_middleware(
 # API routes first so they take precedence over the static frontend
 app.include_router(router)
 
-# Serve the static web UI from the repo-root frontend/ (index.html at /, assets
-# alongside it). Mounted AFTER the router so /generate, /status/... are matched first.
-_WEBUI_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "frontend")
-app.mount("/", StaticFiles(directory=_WEBUI_DIR, html=True), name="frontend")  # serves repo-root frontend/
+# Serve the BUILT web UI (frontend/dist, committed: a backend-only deploy on
+# Render/Docker needs no node toolchain). Mounted AFTER the router so
+# /generate, /status/... are matched first. When dist is missing (e.g. a
+# source-only checkout), skip the mount with a loud warning instead of
+# crashing the API.
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_WEBUI_DIR = os.path.join(_REPO_ROOT, "frontend", "dist")
+if os.path.isdir(_WEBUI_DIR):
+    app.mount("/", StaticFiles(directory=_WEBUI_DIR, html=True), name="frontend")
+else:  # pragma: no cover - only hit on source-only checkouts
+    print(
+        "WARNING: frontend/dist not found - the API still works, but no web UI "
+        "is served. Run 'npm --prefix frontend install && npm --prefix frontend "
+        "run build' and commit dist/ (see frontend/README.md).",
+        flush=True,
+    )
 
 if __name__ == "__main__":
     import uvicorn

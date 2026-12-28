@@ -29,6 +29,7 @@ services:
       # Optional fallback provider (choose per run in the UI when its key is set)
       # - key: GEMINI_API_KEY
       #   sync: false
-      # Optional: lock CORS to your Vercel frontend URL (default allows all)
-      # - key: ALLOWED_ORIGIN
-      #   value: https://your-app.vercel.app
+      # REQUIRED for the Vercel frontend to call this API cross-origin
+      # (CORS is allowlist-only; unset = same-origin only). Comma-separated.
+      - key: ALLOWED_ORIGIN
+        sync: false
