@@ -1,0 +1,7 @@
+node_modules/
+*.local
+.env
+.env.*.local
+# NOTE: dist/ is intentionally COMMITTED - the Render backend and the
+# Docker image serve the prebuilt bundle same-origin without a node
+# build stage. Vercel ignores it and builds from source.

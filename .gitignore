@@ -20,6 +20,13 @@ __pycache__/
 dist/
 build/
 
+# Frontend build output is COMMITTED on purpose: the Render backend and the
+# Docker image serve frontend/dist same-origin without a node toolchain
+# (see frontend/README.md). Un-ignore it here because the dist/ rule above
+# targets Python packaging artifacts.
+!frontend/dist/
+!frontend/dist/**
+
 # IDE
 .vscode/
 .idea/
