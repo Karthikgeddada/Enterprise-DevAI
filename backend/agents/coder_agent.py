@@ -18,8 +18,6 @@ async def coder_agent(
     context: str,
     provider_name: Optional[str] = None,
     model: Optional[str] = None,
-    project_id: Optional[str] = None,
-    task_id: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
     """
     Generate targeted file changes for a single bounded task.
@@ -114,21 +112,6 @@ Current Project Context:
         raise
     latency_ms = (time.time() - t0) * 1000
     activity.tool_end(call_label, "done", f"{latency_ms:.0f}ms · {provider.name}/{selected_model}")
-
-    if project_id and response.usage:
-        try:
-            from services.persistence import get_services
-            services = get_services()
-            u = response.usage
-            services.usage_service.record_usage(
-                project_id=project_id, provider=provider.name, model=selected_model,
-                prompt_tokens=u.get('prompt_tokens', 0),
-                completion_tokens=u.get('completion_tokens', 0),
-                total_tokens=u.get('total_tokens', 0),
-                latency_ms=latency_ms, task_id=task_id,
-            )
-        except Exception:
-            pass
 
     data = parse_json_response(response.content)
     files = data.get("files", [])

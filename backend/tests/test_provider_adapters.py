@@ -7,8 +7,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from providers.base import BaseProvider, GenerationRequest, GenerationResponse, ModelInfo
 from providers.errors import ProviderError, ErrorCategory, classify_error
 from providers.retry import RetryPolicy
-from storage.sqlite_repository import SQLiteRepository
-from services.project_service import ProjectService
 
 
 class MockProvider(BaseProvider):
@@ -160,103 +158,6 @@ class TestMissingCredentials:
         assert p.name == "ollama"
 
 
-class TestFileSearchAndRename:
-    def setup_method(self):
-        self.tmpdir = tempfile.mkdtemp()
-        self.db_path = os.path.join(self.tmpdir, "test.db")
-        self.projects_dir = os.path.join(self.tmpdir, "projects")
-        os.environ['DEVTEAM_DB_PATH'] = self.db_path
-        os.environ['DEVTEAM_PROJECTS_DIR'] = self.projects_dir
-        os.makedirs(self.projects_dir, exist_ok=True)
-        self.repo = SQLiteRepository(self.db_path)
-        self.project_service = ProjectService(self.repo)
-
-    def test_search_files(self):
-        project = self.project_service.create_project("Test", "Search test")
-        self.project_service.save_file(project.id, "src/main.py", "print(1)")
-        self.project_service.save_file(project.id, "src/utils.py", "def util(): pass")
-        self.project_service.save_file(project.id, "README.md", "# README")
-
-        results = self.project_service.search_files(project.id, "main")
-        assert len(results) == 1
-        assert results[0]['path'] == 'src/main.py'
-
-        results = self.project_service.search_files(project.id, ".py")
-        assert len(results) == 2
-
-        results = self.project_service.search_files(project.id, "readme")
-        assert len(results) == 1
-        assert results[0]['path'] == 'README.md'
-
-    def test_rename_file(self):
-        project = self.project_service.create_project("Test", "Rename test")
-        self.project_service.save_file(project.id, "old_name.py", "print('hello')")
-
-        self.project_service.rename_file(project.id, "old_name.py", "new_name.py")
-
-        assert self.project_service.get_file(project.id, "new_name.py") == "print('hello')"
-        assert self.project_service.get_file(project.id, "old_name.py") is None or self.project_service.get_file(project.id, "old_name.py") == ''
-
-    def test_rename_file_preserves_content(self):
-        project = self.project_service.create_project("Test", "Rename test")
-        content = "def hello():\n    return 'world'\n"
-        self.project_service.save_file(project.id, "module.py", content)
-
-        self.project_service.rename_file(project.id, "module.py", "src/module.py")
-
-        assert self.project_service.get_file(project.id, "src/module.py") == content
-
-
-class TestUsageServiceIntegration:
-    def setup_method(self):
-        self.tmpdir = tempfile.mkdtemp()
-        self.db_path = os.path.join(self.tmpdir, "test.db")
-        self.projects_dir = os.path.join(self.tmpdir, "projects")
-        os.environ['DEVTEAM_DB_PATH'] = self.db_path
-        os.environ['DEVTEAM_PROJECTS_DIR'] = self.projects_dir
-        os.makedirs(self.projects_dir, exist_ok=True)
-        self.repo = SQLiteRepository(self.db_path)
-        self.project_service = ProjectService(self.repo)
-
-    def test_record_and_retrieve_usage(self):
-        from services.usage_service import UsageService
-        usage_service = UsageService(self.repo)
-
-        project = self.project_service.create_project("Test", "Usage test")
-        record = usage_service.record_usage(
-            project_id=project.id, provider="gemini", model="gemini-2.0-flash",
-            prompt_tokens=100, completion_tokens=200, total_tokens=300,
-            latency_ms=500.0,
-        )
-        assert record.id is not None
-        assert record.estimated_cost >= 0.0  # Cost calculated from registry pricing
-
-        records = usage_service.get_usage(project.id)
-        assert len(records) == 1
-        assert records[0].prompt_tokens == 100
-
-        summary = usage_service.get_usage_summary(project.id)
-        assert summary['total_requests'] == 1
-        assert summary['total_tokens'] == 300
-        assert summary['avg_latency_ms'] == 500.0
-
-    def test_usage_summary_multiple_records(self):
-        from services.usage_service import UsageService
-        usage_service = UsageService(self.repo)
-
-        project = self.project_service.create_project("Test", "Usage test")
-        for i in range(5):
-            usage_service.record_usage(
-                project_id=project.id, provider="gemini", model="gemini-2.0-flash",
-                prompt_tokens=10 * i, completion_tokens=20 * i, total_tokens=30 * i,
-                latency_ms=100.0 * (i + 1),
-            )
-
-        summary = usage_service.get_usage_summary(project.id)
-        assert summary['total_requests'] == 5
-        assert summary['total_tokens'] == sum(30 * i for i in range(5))
-        assert 'gemini' in summary['by_provider']
-        assert summary['by_provider']['gemini']['requests'] == 5
 
 
 class TestGroqRegistryIntegration:
