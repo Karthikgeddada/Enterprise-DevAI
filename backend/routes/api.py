@@ -143,6 +143,33 @@ async def get_stats(user: User | None = Depends(get_user)):
     Scoped to the signed-in user's runs."""
     return compute_stats(user_id=user.user_id if user else None)
 
+@router.get("/diff/{run_id}")
+async def get_diff(run_id: str, user: User | None = Depends(get_user)):
+    """Unified diff of a continue-run against its base run. Owner-only.
+
+    The reviewer agent already sees these diffs (focused review); this
+    exposes them to the UI so a user can inspect exactly what a
+    continue-run changed before exporting.
+    """
+    run = _own_run(run_id, user)
+    base_id = run.get("base_run_id")
+    if not base_id:
+        raise HTTPException(status_code=404, detail="Run has no base run to diff against")
+    base = _own_run(base_id, user)  # same ownership rule for the base
+    from services.diff_service import project_diff
+    diffs = project_diff(base.get("files", []), run.get("files", []))
+    return {
+        "run_id": run_id,
+        "base_run_id": base_id,
+        "files": diffs,
+        "summary": {
+            "files_changed": len(diffs),
+            "additions": sum(d["additions"] for d in diffs),
+            "deletions": sum(d["deletions"] for d in diffs),
+        },
+    }
+
+
 @router.get("/scorecard/{run_id}")
 async def get_scorecard(run_id: str, user: User | None = Depends(get_user)):
     """Build statistics for a run: files, lines, languages, quality checks,

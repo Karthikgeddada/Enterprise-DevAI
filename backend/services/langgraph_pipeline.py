@@ -36,6 +36,7 @@ from agents.requirement_agent import requirement_agent
 from agents.reviewer_agent import reviewer_agent
 from agents.tester_agent import tester_agent
 from providers.errors import ErrorCategory, ProviderError
+from services.diff_service import project_diff
 
 # Total attempts for the coder node before the run fails (1 try + 2 retries).
 MAX_CODER_ATTEMPTS = 3
@@ -153,7 +154,13 @@ def build_graph(set_status: SetStatus, log: Log):
     async def review_node(state: PipelineState) -> dict[str, Any]:
         set_status("reviewing")
         log("Reviewing code...")
-        review = await reviewer_agent(state["code_files"])
+        changes = None
+        base_files = state.get("base_files") or []
+        if base_files:
+            diffs = project_diff(base_files, state["code_files"])
+            changes = [{"path": d["path"], "change": d["change"], "diff": d["diff"]}
+                       for d in diffs[:20]] or None
+        review = await reviewer_agent(state["code_files"], changes=changes)
         log(f"Review: {str(review)[:200]}")
         review_ok = _review_is_lgtm(review)
         if review_ok:
