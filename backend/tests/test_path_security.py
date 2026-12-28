@@ -23,6 +23,21 @@ class TestPathValidation:
         with pytest.raises(PathValidationError, match="escapes project root"):
             resolve_safe_path(self.project_root, "../../../etc/passwd")
 
+    def test_resolve_safe_path_windows_drive_rejected(self):
+        # Windows drive letters are a legal-looking relative path on Linux
+        # but must never be accepted anywhere.
+        with pytest.raises(PathValidationError, match="Windows drive"):
+            resolve_safe_path(self.project_root, "C:\\src\\main.py")
+        with pytest.raises(PathValidationError, match="Windows drive"):
+            resolve_safe_path(self.project_root, "c:/src/main.py")
+
+    def test_resolve_safe_path_backslash_rejected(self):
+        # Backslash separators are ambiguous across OSes - forward slashes only.
+        with pytest.raises(PathValidationError, match="Backslash"):
+            resolve_safe_path(self.project_root, "src\\main.py")
+        with pytest.raises(PathValidationError, match="Backslash"):
+            resolve_safe_path(self.project_root, "..\\..\\etc")
+
     def test_resolve_safe_path_absolute(self):
         with pytest.raises(PathValidationError, match="Absolute paths"):
             resolve_safe_path(self.project_root, "/etc/passwd")

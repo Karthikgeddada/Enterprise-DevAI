@@ -8,16 +8,22 @@ from routes.api import router
 
 app = FastAPI(title="DevTeam AI", description="Autonomous AI Software Engineer Platform")
 
-# CORS: the Vercel frontend calls this API cross-origin. Without this the
-# browser blocks every request ("Failed to fetch").
-# ALLOWED_ORIGIN env: "*" (default) allows all origins; a comma-separated
-# list (e.g. "https://your-app.vercel.app") locks it down.
-_allowed_origin = os.getenv("ALLOWED_ORIGIN", "*")
-_origins = [o.strip().rstrip("/") for o in _allowed_origin.split(",") if o.strip()] or ["*"]
+# CORS: the Vercel frontend calls this API cross-origin. Cross-origin
+# access is ALLOWLIST-ONLY: set ALLOWED_ORIGIN to your frontend URL(s),
+# comma-separated (e.g. "https://your-app.vercel.app"). Unset = no
+# cross-origin access - same-origin requests (the bundled static frontend
+# served at "/") still work.
+# Cookies are sent cross-origin (allow_credentials) for SSE/auth, which the
+# spec forbids combining with a wildcard - the allowlist keeps it safe.
+_allowed_origin = os.getenv("ALLOWED_ORIGIN", "").strip()
+_origins = [o.strip().rstrip("/") for o in _allowed_origin.split(",") if o.strip()]
+if os.getenv("ALLOW_CORS_WILDCARD", "").strip().lower() == "true":
+    # Explicit, opt-in escape hatch for local development only.
+    _origins = ["*"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )

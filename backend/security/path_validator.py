@@ -36,9 +36,17 @@ def resolve_safe_path(project_root: str, relative_path: str) -> str:
     if os.path.isabs(relative_path):
         raise PathValidationError(f"Absolute paths are not allowed: {relative_path}")
 
-    # Reject paths with backslash traversal (Windows-style)
-    if '..\\' in relative_path or relative_path.startswith('..\\'):
-        raise PathValidationError(f"Path escapes project root: {relative_path}")
+    # Reject Windows-style paths outright: drive letters (C:\src) and
+    # backslash traversal. On the Linux server "C:\foo" is a legal relative
+    # filename, but letting Windows-style components through normalizes
+    # badly on Windows machines (os.path.join/rooted behavior differs) -
+    # deny both patterns everywhere.
+    if len(relative_path) >= 2 and relative_path[0].isalpha() and relative_path[1] == ":":
+        raise PathValidationError(f"Windows drive paths are not allowed: {relative_path}")
+    if "\\" in relative_path:
+        raise PathValidationError(
+            f"Backslash separators are not allowed; use forward slashes: {relative_path}"
+        )
 
     full_path = os.path.realpath(os.path.join(root, relative_path))
 
