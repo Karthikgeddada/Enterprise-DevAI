@@ -2,7 +2,12 @@
 # The Streamlit app has its own, larger requirements.txt.
 fastapi>=0.110.0
 uvicorn>=0.29.0
-pydantic>=2.6.0
+pydantic>=2.5
+
+# Phase 1 auth: verifying Supabase JWTs (HS256 locally, RS256 via JWKS).
+# cryptography is PyJWT's RSA backend for the production JWKS path.
+PyJWT>=2.8
+cryptography>=42.0
 python-dotenv>=1.0.0
 openai>=1.0.0
 google-genai>=0.3.0
