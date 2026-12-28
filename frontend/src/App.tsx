@@ -10,6 +10,7 @@ import ExplorerPanel from "./components/ExplorerPanel";
 import EditorPane from "./components/EditorPane";
 import HistoryPanel from "./components/HistoryPanel";
 import ScorecardModal from "./components/ScorecardModal";
+import DiffModal from "./components/DiffModal";
 import ExportDialog from "./components/ExportDialog";
 import DashboardPage from "./components/DashboardPage";
 import { downloadProject } from "./lib/download";
@@ -28,6 +29,7 @@ export default function App() {
   const [showHistory, setShowHistory] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [showScorecard, setShowScorecard] = useState<string | null>(null);
+  const [showDiff, setShowDiff] = useState<string | null>(null);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
   const abortRef = useRef<AbortController | null>(null);
@@ -82,9 +84,14 @@ export default function App() {
     return () => controller.abort();
   }, [runId, loadFiles]);
 
-  // On terminal status: load files + refresh history.
+  // On terminal status: load files + refresh history + pick up the
+  // completion-only fields the SSE payload doesn't carry (base_run_id,
+  // verification) via one /status fetch.
   useEffect(() => {
     if (!runId || !state) return;
+    if (state.status === "completed") {
+      apiJson<RunState>(`/status/${runId}`).then((s) => setState(s)).catch(() => { /* keep stream state */ });
+    }
     if (state.status === "completed" && filesRef.current.length === 0) {
       void loadFiles(runId);
       void qc.invalidateQueries({ queryKey: ["runs"] });
@@ -203,9 +210,21 @@ export default function App() {
                 </span>
               )}
               {state?.status === "completed" && runId && (
-                <button className="btn-ghost !py-0.5" onClick={() => setShowScorecard(runId)}>
-                  Scorecard
-                </button>
+                <>
+                  <button className="btn-ghost !py-0.5" onClick={() => setShowScorecard(runId)}>
+                    Scorecard
+                  </button>
+                  {state.base_run_id && (
+                    <button className="btn-ghost !py-0.5" onClick={() => setShowDiff(runId)}>
+                      Changes vs base
+                    </button>
+                  )}
+                </>
+              )}
+              {state?.verification?.available && (
+                <span className={state.verification.passed ? "text-ok" : "text-err"}>
+                  sandbox verification: {state.verification.passed ? "passed" : `failed (exit ${state.verification.exit_code})`}
+                </span>
               )}
               {state?.status === "failed" && <span className="text-err">{state.failure_message}</span>}
             </div>
@@ -225,6 +244,7 @@ export default function App() {
       )}
 
       {showScorecard && <ScorecardModal runId={showScorecard} onClose={() => setShowScorecard(null)} />}
+      {showDiff && <DiffModal runId={showDiff} onClose={() => setShowDiff(null)} />}
       {showExport && runId && (
         <ExportDialog runId={runId} onClose={() => setShowExport(false)} onDone={notify} />
       )}
