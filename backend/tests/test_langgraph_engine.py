@@ -264,7 +264,10 @@ def test_langgraph_failure_maps_to_failed_status(monkeypatch):
     run = _seed_run("engine-lg-fail")
     asyncio.run(gs._run_pipeline("engine-lg-fail", "p"))
     assert run["status"] == "failed"
-    assert run["logs"][-1] == "FAILED: boom"  # same failure contract as custom
+    # Failure contract: friendly headline + technical detail + persisted cause.
+    assert run["logs"][-2].startswith("FAILED: ")
+    assert run["logs"][-1] == "Detail: boom"
+    assert run["failure_cause"] == "engine_error"
 
 
 def test_langgraph_missing_dependency_falls_back(monkeypatch):

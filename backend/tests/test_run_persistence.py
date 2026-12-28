@@ -82,7 +82,7 @@ def test_continue_still_rejects_incomplete_base():
     run_store.save("old999", "generating_code", ["Run started."], [])
     gs._runs.clear()
     with pytest.raises(ValueError, match="not completed"):
-        asyncio.run(gs.start_generation("x", base_run_id="old999"))
+        asyncio.run(gs.start_generation("Continue the CLI todo app with a stats feature", base_run_id="old999"))
 
 
 def test_broken_db_never_breaks_the_app(monkeypatch):
@@ -96,5 +96,5 @@ def test_broken_db_never_breaks_the_app(monkeypatch):
         pass
 
     monkeypatch.setattr(gs, "_run_pipeline", noop_pipeline)
-    run_id = asyncio.run(gs.start_generation("x"))  # must not raise
+    run_id = asyncio.run(gs.start_generation("Build a tiny demo project now"))  # must not raise
     assert gs.get_status(run_id)["status"] == "starting"

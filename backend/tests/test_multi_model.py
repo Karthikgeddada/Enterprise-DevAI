@@ -146,7 +146,8 @@ def test_download_vscode_404_without_files(client, monkeypatch):
 
 
 def test_generate_rejects_unknown_provider(client):
-    r = client.post("/generate", json={"prompt": "x", "provider": "nope"})
+    # Non-trivial prompt: the prompt gate must not shadow the provider check.
+    r = client.post("/generate", json={"prompt": "Build a small app", "provider": "nope"})
     assert r.status_code == 400
     assert "Unknown provider" in r.json()["detail"]
 

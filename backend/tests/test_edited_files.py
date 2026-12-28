@@ -131,7 +131,7 @@ def test_edits_base_run_must_be_completed():
     with pytest.raises(ValueError, match="not completed"):
         asyncio.run(
             gs.start_generation(
-                "x", base_run_id="base1",
+                "add a feature", base_run_id="base1",
                 edited_files=[{"path": "a.py", "content": "y"}],
             )
         )
@@ -141,7 +141,7 @@ def test_bad_edits_raise_before_task_starts():
     with pytest.raises(ValueError, match="Invalid file path"):
         asyncio.run(
             gs.start_generation(
-                "x", edited_files=[{"path": "../evil.py", "content": "x"}]
+                "add a feature", edited_files=[{"path": "../evil.py", "content": "x"}]
             )
         )
 
@@ -180,7 +180,7 @@ def test_generate_endpoint_passes_edited_files(client, monkeypatch):
 def test_generate_endpoint_rejects_bad_edits(client):
     r = client.post(
         "/generate",
-        json={"prompt": "x",
+        json={"prompt": "add a feature",
               "edited_files": [{"path": "/abs", "content": "y"}]},
     )
     assert r.status_code == 400
